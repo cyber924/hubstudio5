@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect, createContext, useContext } from 'react';
+import { useState, useEffect, useRef, createContext, useContext } from 'react';
 import { BrowserRouter, Routes, Route, Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { 
   BookOpen, 
@@ -36,9 +36,10 @@ import {
   Share2,
   Copy,
   ExternalLink,
-  Code
+  Code, Film, Bot, Globe, Clock
 } from 'lucide-react';
 
+import MiloAdSlot from './MovieAd';
 import {auth,authFetch} from './lib/firebase';
 import {onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut} from 'firebase/auth';
 
@@ -62,6 +63,7 @@ interface PostContent {
   sections?: PostSection[];
   summary?: string;
   tags?: string[];
+  sources?: {title:string;url:string}[];
 }
 
 interface BlogPost {
@@ -657,6 +659,7 @@ function BlogExportModal({ post, isOpen, onClose }: BlogExportModalProps) {
 function AppLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  useMovieAutopublish(user);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
@@ -664,12 +667,12 @@ function AppLayout() {
       <header className="bg-white border-b border-slate-200 sticky top-0 z-50 shadow-xs">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-indigo-400 flex items-center justify-center text-white font-extrabold shadow-sm">
-              H5
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-rose-700 via-rose-600 to-red-500 flex items-center justify-center text-white font-extrabold shadow-sm">
+              <Film className="w-5 h-5" />
             </div>
             <div>
-              <span className="text-lg font-bold bg-gradient-to-r from-slate-900 to-indigo-950 bg-clip-text text-transparent">HubStudio 5</span>
-              <span className="text-[10px] block font-semibold text-indigo-600 tracking-wider -mt-1 uppercase">감성 웹진 & 블로그</span>
+              <span className="text-lg font-bold bg-gradient-to-r from-slate-900 to-rose-950 bg-clip-text text-transparent">moviedown</span>
+              <span className="text-[10px] block font-semibold text-rose-600 tracking-wider -mt-1 uppercase">GLOBAL ENTERTAINMENT</span>
             </div>
           </Link>
 
@@ -680,6 +683,7 @@ function AppLayout() {
                 <Link to="/studio" className="text-slate-600 hover:text-indigo-600 transition flex items-center gap-1.5">
                   <PenTool className="w-4 h-4" /> 글 작성
                 </Link>
+                {isMovieAdmin(user) && <Link to="/milo" className="text-rose-700 flex items-center gap-1.5"><Bot className="w-4 h-4"/> 마일로 에이전트</Link>}
                 <Link to="/my" className="text-slate-600 hover:text-indigo-600 transition flex items-center gap-1.5">
                   <Settings className="w-4 h-4" /> 내 글 관리
                 </Link>
@@ -690,6 +694,7 @@ function AppLayout() {
           <div className="flex items-center gap-4 text-sm">
             {user ? (
               <div className="flex items-center gap-3">
+                {isMovieAdmin(user) && <Link to="/milo" className="md:hidden text-rose-700" aria-label="마일로 에이전트"><Bot className="w-5 h-5"/></Link>}
                 <div className="hidden lg:flex flex-col items-end">
                   <span className="font-semibold text-slate-800 text-xs">{user.email}</span>
                   <span className="text-[10px] text-slate-400">작가 계정</span>
@@ -725,6 +730,7 @@ function AppLayout() {
           <Route path="/login" element={<Login />} />
           <Route path="/studio" element={<Studio />} />
           <Route path="/my" element={<MyPosts />} />
+          <Route path="/milo" element={<MovieAgent />} />
         </Routes>
       </main>
 
@@ -733,9 +739,9 @@ function AppLayout() {
         <div className="max-w-6xl mx-auto px-4 flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold text-xs">
-              H5
+              <Film className="w-5 h-5" />
             </div>
-            <span className="text-white font-bold text-sm tracking-wide">HubStudio 5</span>
+            <span className="text-white font-bold text-sm tracking-wide">moviedown</span>
           </div>
           <div className="flex flex-wrap justify-center gap-8 text-xs font-medium">
             <Link to="/" className="hover:text-white transition">웹진</Link>
@@ -743,7 +749,7 @@ function AppLayout() {
             <a href="/sitemap.xml" className="hover:text-white transition">sitemap.xml</a>
           </div>
           <p className="text-xs text-slate-500 font-normal">
-            &copy; 2026 HubStudio 5. All rights reserved. 라이프스타일 감성 매거진 & 블로그 퍼블리셔
+            &copy; 2026 moviedown. All rights reserved. 드라마 · 영화 · 예능, 글로벌 엔터테인먼트 웹진
           </p>
         </div>
       </footer>
@@ -761,7 +767,7 @@ function WebzineHome() {
 
   const activeTheme = searchParams.get('theme') || '';
 
-  const themes = ['전체', '여행·맛집', '카페', '생활', '제품', '파크골프'];
+  const themes = ['전체', '엔터', '여행·맛집', '카페', '생활', '제품', '파크골프'];
 
   useEffect(() => {
     setLoading(true);
@@ -777,6 +783,7 @@ function WebzineHome() {
       .catch((err:any) => showToast(err.message||'보관함 조회 실패','error'))
       .finally(() => setLoading(false));
   }, [activeTheme]);
+  useEffect(()=>{const refresh=()=>{const q=activeTheme&&activeTheme!=='전체'?'?theme='+encodeURIComponent(activeTheme):'';safeApiCall('/api/hub/posts'+q).then(d=>{if(d.posts)setPosts(d.posts);}).catch(()=>{});};window.addEventListener('movie-published',refresh);return()=>window.removeEventListener('movie-published',refresh);},[activeTheme]);
 
   const filteredPosts = posts.filter(post => {
     const titleMatch = post.title.toLowerCase().includes(searchQuery.toLowerCase());
@@ -787,20 +794,20 @@ function WebzineHome() {
   return (
     <div className="max-w-6xl mx-auto px-4 py-10">
       {/* Hero */}
-      <div className="bg-gradient-to-tr from-indigo-900 via-slate-900 to-indigo-950 rounded-3xl p-8 md:p-12 text-white mb-10 shadow-lg relative overflow-hidden">
+      <div className="bg-gradient-to-br from-[#141018] via-[#201521] to-[#721a35] rounded-3xl p-8 md:p-12 text-white mb-10 shadow-lg relative overflow-hidden">
         <div className="relative z-10 max-w-2xl">
-          <span className="px-3 py-1 bg-indigo-500/20 text-indigo-300 rounded-full text-xs font-semibold tracking-wider uppercase mb-4 inline-block border border-indigo-500/30">
-            HubStudio 5 Webzine
+          <span className="px-3 py-1 bg-rose-500/20 text-rose-200 rounded-full text-xs font-semibold tracking-wider uppercase mb-4 inline-block border border-indigo-500/30">
+            MOVIEDOWN  /  ENTERTAINMENT
           </span>
-          <h1 className="text-3xl md:text-5xl font-black tracking-tight mb-4 leading-tight">
-            이미지로 교감하고,<br />
-            감성으로 쓰다.
+          <h1 className="text-3xl md:text-4xl font-black tracking-tight mb-4 leading-tight">
+            지금, 가장 뜨거운 이야기.<br />
+            <span className="text-rose-300">스크린 너머의 세계.</span>
           </h1>
           <p className="text-slate-300 text-sm md:text-base leading-relaxed mb-6 font-normal">
-            여행지에서의 정취, 일상 속 작은 맛집과 카페, 소중한 기록, 파크골프의 즐거움까지 — 사진 한 장에 담긴 교감과 따스한 시선으로 엮어낸 깊이 있는 라이프스타일 매거진을 만나보세요.
+            최신 드라마, 영화, 예능 소식부터 작품 이야기와 라이프스타일까지. 한국과 세계를 잇는 엔터테인먼트 웹진.
           </p>
         </div>
-        <div className="absolute right-0 bottom-0 top-0 w-1/3 opacity-20 bg-radial-gradient from-indigo-500 to-transparent pointer-events-none hidden md:block"></div>
+        <Film aria-hidden="true" className="absolute right-8 top-1/2 -translate-y-1/2 rotate-12 w-64 h-64 text-rose-300/15 pointer-events-none hidden md:block"/>
       </div>
 
       {/* Theme Filters & Search */}
@@ -821,7 +828,7 @@ function WebzineHome() {
                 }}
                 className={`px-4 py-2 rounded-xl text-xs font-bold transition duration-200 ${
                   isSelected
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100'
+                    ? 'bg-rose-700 text-white shadow-md shadow-rose-100'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
@@ -888,8 +895,8 @@ function WebzineHome() {
                     </div>
                   </div>
                 ) : (
-                  <div className="h-44 w-full bg-slate-50 flex items-center justify-center relative border-b border-slate-100">
-                    <BookOpen className="w-8 h-8 text-slate-300" />
+                  <div className="h-44 w-full bg-gradient-to-br from-[#1f1726] via-[#492239] to-[#9b2342] flex items-center justify-center relative border-b border-slate-100">
+                    <Film className="w-14 h-14 text-rose-200/70" />
                     <div className="absolute top-3 left-3 px-2.5 py-1 bg-white rounded-full text-[10px] font-bold text-slate-600 shadow-xs border border-slate-200">
                       {post.theme}
                     </div>
@@ -898,7 +905,7 @@ function WebzineHome() {
                 
                 <div className="p-5 flex-1 flex flex-col justify-between">
                   <div className="space-y-2.5">
-                    <span className="text-[10px] font-semibold text-slate-400">#No.{post.id}</span>
+                    <span className="text-[10px] font-semibold text-rose-700">{post.theme==='엔터' ? bodyObj.tags?.[0] || '엔터' : post.theme}</span>
                     <h2 className="text-base font-bold text-slate-900 leading-snug line-clamp-2 hover:text-indigo-600">
                       <Link to={`/blog/${post.id}`}>{post.title}</Link>
                     </h2>
@@ -929,222 +936,106 @@ function WebzineHome() {
 }
 
 // --- COMPONENT: BLOG DETAIL ---
+function isMovieAdmin(user:UserSession|null){return user?.email?.toLowerCase()==='cyber924@naver.com';}
+const movieDay=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const isAutoEnabled=()=>localStorage.getItem('movie-auto-enabled')!=='false';
+let movieRunning:Promise<any>|null=null;
+function runMovie(){
+ if(!movieRunning){movieRunning=safeApiCall('/api/action/milo/run',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});movieRunning.finally(()=>{movieRunning=null;window.dispatchEvent(new Event('movie-published'));}).catch(()=>{});}
+ return movieRunning;
+}
+function useMovieAutopublish(user:UserSession|null){
+ useEffect(()=>{
+  if(!isMovieAdmin(user))return;
+  let active=true,working=false;
+  const tick=async()=>{
+   if(!active||working||!isAutoEnabled())return;
+   const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',hourCycle:'h23'}).format(new Date()));
+   if(hour<8)return;
+   const key='movie-auto-attempt:'+movieDay();
+   if(Date.now()-Number(localStorage.getItem(key)||0)<30*60*1000)return;
+   working=true;localStorage.setItem(key,String(Date.now()));
+   try{const s=await safeApiCall('/api/action/milo/status');if(active&&s.published<5&&isAutoEnabled())await runMovie();}
+   catch{}finally{working=false;}
+  };
+  void tick();const interval=window.setInterval(tick,60000);window.addEventListener('movie-auto-setting',tick);document.addEventListener('visibilitychange',tick);
+  return()=>{active=false;window.clearInterval(interval);window.removeEventListener('movie-auto-setting',tick);document.removeEventListener('visibilitychange',tick);};
+ },[user?.uid,user?.email]);
+}
+function MovieAgent(){
+ const {user,loading}=useAuth();const {showToast}=useToast();
+ const [enabled,setEnabled]=useState(isAutoEnabled),[status,setStatus]=useState<any>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const refresh=async()=>{try{setStatus(await safeApiCall('/api/action/milo/status'));setError('');}catch(e:any){setError(e.message);}};
+ useEffect(()=>{if(!isMovieAdmin(user))return;void refresh();window.addEventListener('movie-published',refresh);return()=>window.removeEventListener('movie-published',refresh);},[user?.uid]);
+ const publish=async()=>{setBusy(true);setError('');try{const s=await runMovie();setStatus(s);showToast('오늘 발행 '+s.published+'/5건 확인','success');}catch(e:any){setError(e.message);showToast(e.message,'error');}finally{setBusy(false);}};
+ if(loading)return <div className="p-12 text-center text-sm">계정 확인 중…</div>;
+ if(!isMovieAdmin(user))return <div className="p-12 text-center"><h1 className="font-bold text-xl">관리자 전용</h1><Link to="/login" className="text-rose-700 text-sm">로그인</Link></div>;
+ return <div className="max-w-5xl mx-auto px-4 py-10 space-y-6">
+  <header className="flex flex-wrap justify-between gap-4 items-start"><div><div className="flex gap-2 items-center text-rose-700 text-xs font-bold"><Bot className="w-4 h-4"/> MILO OPERATIONS</div><h1 className="text-2xl font-black mt-2">마일로 운영 에이전트</h1><p className="text-sm text-slate-500 mt-2">매일 오전 8시(한국 시간) 엔터 콘텐츠 5건 · 드라마, 영화, 예능</p></div><button onClick={refresh} className="bg-white border rounded-xl px-4 py-2 text-sm font-medium flex items-center gap-2"><RefreshCw className="w-4 h-4"/> 새로고침</button></header>
+  <div className="rounded-xl border border-amber-200 bg-amber-50 text-amber-900 p-4 text-sm">관리자 로그인 및 사이트 접속 상태에서만 자동 발행됩니다. 출처가 확인되지 않은 뉴스는 발행하지 않습니다.</div>
+  <div className="grid grid-cols-2 md:grid-cols-3 gap-3">{[['오늘 발행',status?status.published+'/5':'—'],['전체 엔터 발행',status?.total??'—'],['자동 발행',enabled?'활성':'중지']].map(([label,value])=><section key={label} className="rounded-2xl border bg-white p-5"><div className="text-xs text-slate-500">{label}</div><div className="text-2xl font-extrabold mt-2">{value}</div></section>)}</div>
+  <section className="bg-white p-5 md:p-6 border rounded-2xl space-y-4">
+   <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-bold flex items-center gap-2"><Clock className="w-4 h-4 text-rose-700"/> 일일 자율 운영</h2><p className="text-xs text-slate-500 mt-1">오전 8시 이후 접속 시 누락 건만 발행 · 하루 최대 5건</p></div><div className="flex flex-wrap gap-2"><button onClick={()=>{const next=!enabled;localStorage.setItem('movie-auto-enabled',String(next));setEnabled(next);window.dispatchEvent(new Event('movie-auto-setting'));}} className="rounded-xl px-4 py-2 border text-sm font-bold">{enabled?'자동 발행 중지':'자동 발행 시작'}</button><button disabled={busy} onClick={publish} className="rounded-xl px-4 py-2 bg-[#231522] text-white text-sm font-bold disabled:opacity-50 flex items-center gap-2"><Sparkles className="w-4 h-4"/>{busy?'출처 확인 및 발행 중…':'오늘 5건 발행'}</button></div></div>
+   {error&&<p role="alert" className="text-sm bg-rose-50 text-rose-800 rounded-lg p-3">{error}</p>}
+   <div className="border-t pt-4"><h3 className="text-sm font-bold mb-2">오늘 발행된 기사</h3>{status?.posts?.length?status.posts.map((p:any)=><Link key={p.id} to={'/blog/'+p.id} className="flex items-center justify-between gap-3 py-3 border-b text-sm hover:text-rose-700">{p.title}<ChevronRight className="w-4 h-4 shrink-0"/></Link>):<p className="text-sm text-slate-500">오늘 발행된 엔터 기사가 없습니다.</p>}</div>
+   <div className="flex flex-wrap gap-3 text-sm"><Link to="/my" className="text-rose-700 font-semibold">콘텐츠 수정 · 미발행 관리 →</Link><Link to="/studio" className="text-rose-700 font-semibold">수동 글 작성 →</Link><Link to="/?theme=엔터" className="text-rose-700 font-semibold">공개 웹진 →</Link></div>
+  </section>
+ </div>;
+}
 function BlogDetail() {
-  const { id } = useParams();
-  const { user } = useAuth();
-  const [post, setPost] = useState<BlogPost | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [showExportModal, setShowExportModal] = useState(false);
-
-  useEffect(() => {
-    setLoading(true);
-    safeApiCall(`/api/hub/posts/${id}`)
-      .then(data => {
-        setPost(data.post);
-        setLoading(false);
-      })
-      .catch(err => {
-        setError(err.message || '해당 글이 없거나 읽기 권한이 없습니다.');
-        setLoading(false);
-      });
-  }, [id]);
-
-  if (loading) {
-    return (
-      <div className="max-w-3xl mx-auto px-4 py-20 animate-pulse space-y-6">
-        <div className="h-8 bg-slate-200 rounded-md w-3/4"></div>
-        <div className="h-4 bg-slate-200 rounded-md w-1/4"></div>
-        <div className="h-40 bg-slate-100 rounded-xl w-full"></div>
-        <div className="space-y-3">
-          <div className="h-4 bg-slate-200 rounded-md w-full"></div>
-          <div className="h-4 bg-slate-200 rounded-md w-full"></div>
-          <div className="h-4 bg-slate-200 rounded-md w-2/3"></div>
-        </div>
-      </div>
-    );
-  }
-
-  if (error || !post) {
-    return (
-      <div className="max-w-xl mx-auto px-4 py-20 text-center">
-        <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-4" />
-        <h2 className="text-xl font-bold text-slate-900 mb-2">조회 실패</h2>
-        <p className="text-slate-500 text-sm mb-6">{error || '글을 가져오지 못했습니다.'}</p>
-        <Link to="/" className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:underline">
-          <ArrowLeft className="w-4 h-4" /> 웹진으로 돌아가기
-        </Link>
-      </div>
-    );
-  }
-
-  const contentObj = JSON.parse(post.content || '{}') as PostContent;
-  const isOwner = user && user.uid === post.owner;
-
-  return (
-    <div className="bg-white min-h-screen pb-20">
-      {/* Optional Creator Notification Bar */}
-      {isOwner && (
-        <div className="bg-indigo-50 border-b border-indigo-100 py-3.5 px-4 text-center">
-          <div className="max-w-4xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-indigo-950 font-medium">
-            <span className="flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-indigo-600" />
-              <span>작성자 본인 계정으로 확인 중입니다. 수정이나 글 검수 작업은 내 글 관리 메뉴에서 바로 하실 수 있습니다.</span>
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setShowExportModal(true)}
-                className="px-3.5 py-1.5 bg-emerald-600 text-white font-bold rounded-lg hover:bg-emerald-700 transition flex items-center gap-1"
-              >
-                <Share2 className="w-3.5 h-3.5" /> 블로그 내보내기
-              </button>
-              <Link 
-                to="/my" 
-                className="px-3.5 py-1.5 bg-indigo-600 text-white font-bold rounded-lg hover:bg-indigo-700 transition"
-              >
-                내 글 관리로 가기
-              </Link>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Hero Header */}
-      <div className="border-b border-slate-100 py-12 md:py-16 bg-slate-50/50">
-        <div className="max-w-3xl mx-auto px-4 text-center space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 bg-indigo-50 text-indigo-600 rounded-full text-xs font-bold border border-indigo-500/10">
-            {post.theme}
-          </div>
-          <h1 className="text-3xl md:text-4xl font-black text-slate-950 tracking-tight leading-tight">
-            {post.title}
-          </h1>
-          <p className="text-slate-500 text-sm max-w-xl mx-auto font-normal">
-            {post.description}
-          </p>
-          <div className="flex items-center justify-center gap-4 text-xs text-slate-400 pt-2 flex-wrap">
-            <span>No.{post.id}</span>
-            <span className="w-1 h-1 rounded-full bg-slate-300"></span>
-            <span>스튜디오 에디터</span>
-            <span className="w-1 h-1 rounded-full bg-slate-300"></span>
-            <span>{new Date(post.published || post.created).toLocaleDateString()}</span>
-            {post.version > 1 && (
-              <>
-                <span className="w-1 h-1 rounded-full bg-slate-300"></span>
-                <span className="text-indigo-500 font-semibold">Ver. {post.version}</span>
-              </>
-            )}
-          </div>
-
-          <div className="pt-2 flex justify-center">
-            <button
-              onClick={() => setShowExportModal(true)}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs inline-flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <Share2 className="w-3.5 h-3.5" /> 블로그 서식 내보내기 (네이버 · 티스토리 · 브런치)
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Blog Body */}
-      <div className="max-w-3xl mx-auto px-4 py-12">
-        <article className="prose prose-slate max-w-none">
-          {/* Intro */}
-          {contentObj.intro && (
-            <div className="p-6 md:p-8 bg-slate-50 border-l-4 border-indigo-500 rounded-r-2xl mb-12 text-slate-700 leading-relaxed font-normal italic text-sm md:text-base">
-              {contentObj.intro}
-            </div>
-          )}
-
-          {/* Sections */}
-          <div className="space-y-12">
-            {contentObj.sections?.map((section, idx) => {
-              const isEven = idx % 2 === 0;
-              return (
-                <div key={idx} className="space-y-6">
-                  <h2 className="text-xl md:text-2xl font-extrabold text-slate-950 border-b border-slate-100 pb-2">
-                    {section.heading}
-                  </h2>
-                  
-                  <div className={`grid grid-cols-1 ${section.imageId ? 'md:grid-cols-12' : 'grid-cols-1'} gap-6 items-start`}>
-                    <div className={`${section.imageId ? 'md:col-span-7' : 'w-full'} space-y-4 text-slate-700 leading-relaxed text-sm md:text-base font-normal`}>
-                      {section.paragraphs?.map((p, pIdx) => (
-                        <p key={pIdx}>{p}</p>
-                      ))}
-                    </div>
-
-                    {section.imageId && (
-                      <div className={`md:col-span-5 ${isEven ? 'md:order-first' : ''} space-y-2`}>
-                        <div className="rounded-2xl border border-slate-200 overflow-hidden bg-slate-100 shadow-xs">
-                          <img 
-                            src={`/api/hub/${section.imageId}`} 
-                            alt={section.caption || 'Section image'} 
-                            className="w-full h-auto object-cover max-h-72"
-                            loading="lazy"
-                          />
-                        </div>
-                        {section.caption && (
-                          <p className="text-center text-xs text-slate-400 italic">
-                            {section.caption}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Summary */}
-          {contentObj.summary && (
-            <div className="mt-16 p-6 bg-indigo-50/50 rounded-2xl border border-indigo-500/10 mb-8">
-              <h3 className="text-sm font-bold text-indigo-950 flex items-center gap-1.5 mb-2.5">
-                <Sparkles className="w-4 h-4 text-indigo-600" />
-                에디터 요약 및 소감
-              </h3>
-              <p className="text-xs md:text-sm text-slate-700 leading-relaxed font-normal">
-                {contentObj.summary}
-              </p>
-            </div>
-          )}
-
-          {/* Tags */}
-          {contentObj.tags && contentObj.tags.length > 0 && (
-            <div className="flex flex-wrap gap-2 pt-6 border-t border-slate-100">
-              {contentObj.tags.map((tag, idx) => (
-                <span 
-                  key={idx} 
-                  className="px-3 py-1 bg-slate-100 text-slate-600 text-[11px] font-bold rounded-lg hover:bg-slate-200 hover:text-slate-900 transition"
-                >
-                  #{tag}
-                </span>
-              ))}
-            </div>
-          )}
-
-          {/* Bottom Export Callout */}
-          <div className="mt-12 p-6 bg-gradient-to-r from-emerald-50 to-indigo-50/60 rounded-2xl border border-emerald-100 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="space-y-1 text-center sm:text-left">
-              <h4 className="text-sm font-bold text-slate-900 flex items-center justify-center sm:justify-start gap-1.5">
-                <Share2 className="w-4 h-4 text-emerald-600" />
-                블로그에 바로 발행하고 싶으신가요?
-              </h4>
-              <p className="text-xs text-slate-500">네이버 블로그, 티스토리, 브런치 서식으로 서식과 이미지를 그대로 복사해 발행할 수 있습니다.</p>
-            </div>
-            <button
-              onClick={() => setShowExportModal(true)}
-              className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer shrink-0"
-            >
-              <Copy className="w-3.5 h-3.5" /> 원클릭 서식 내보내기
-            </button>
-          </div>
-        </article>
-      </div>
-
-      <BlogExportModal post={post} isOpen={showExportModal} onClose={() => setShowExportModal(false)} />
-    </div>
-  );
+ const {id}=useParams();return <MovieDetail key={id} id={id||''}/>;
+}
+function MovieDetail({id}:{id:string}){
+ const {user}=useAuth();
+ const [post,setPost]=useState<BlogPost|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ const [english,setEnglish]=useState<PostContent|null>(null),[lang,setLang]=useState<'ko'|'en'>('ko'),[translating,setTranslating]=useState(false),[translationError,setTranslationError]=useState(''),[showExportModal,setShowExportModal]=useState(false);
+ const active=useRef(true);
+ useEffect(()=>{active.current=true;let cancelled=false;safeApiCall('/api/hub/posts/'+encodeURIComponent(id)).then(d=>{if(!cancelled)setPost(d.post);}).catch(e=>{if(!cancelled)setError(e.message);}).finally(()=>{if(!cancelled)setLoading(false);});return()=>{cancelled=true;active.current=false;};},[id,user?.uid]);
+ const chooseEnglish=async()=>{
+  if(english){setLang('en');return;}if(translating||!post)return;setTranslating(true);setTranslationError('');
+  try{
+   let data=await safeApiCall('/api/hub/posts/'+encodeURIComponent(id)+'/english');
+   if(!data.translation){
+    if(!isMovieAdmin(user)||user?.uid!==post.owner)throw new Error('English version is not available yet. 관리자 번역 저장 후 영어로 읽을 수 있습니다.');
+    data=await safeApiCall('/api/action/translate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:post.id})});
+   }
+   if(!data.translation)throw new Error('영어 번역을 불러올 수 없습니다.');
+   if(active.current){setEnglish(data.translation);setLang('en');}
+  }catch(e:any){if(active.current)setTranslationError(e.message);}
+  finally{if(active.current)setTranslating(false);}
+ };
+ if(loading)return <div className="max-w-5xl mx-auto px-4 py-12 animate-pulse space-y-4"><div className="h-56 bg-slate-200 rounded-2xl"/><div className="h-20 bg-slate-100 rounded-2xl"/></div>;
+ if(!post||error)return <div className="max-w-xl mx-auto px-4 py-20 text-center"><AlertCircle className="w-10 h-10 text-rose-500 mx-auto mb-4"/><h1 className="font-bold text-xl">글 조회 실패</h1><p className="text-sm text-slate-500 mt-2">{error}</p><Link to="/" className="inline-flex mt-5 text-rose-700">웹진으로 돌아가기</Link></div>;
+ const kr:PostContent=JSON.parse(post.content||'{}'),en=lang==='en'?english:null,body=en||kr,owner=user?.uid===post.owner,cover=kr.sections?.find(s=>s.imageId)?.imageId;
+ const title=en?.title||post.title,description=en?.description||post.description;
+ const label=lang==='en'?'Entertainment':'엔터테인먼트';
+ return <div className="bg-[#f7f6f8] min-h-screen" lang={lang}>
+  <div className="max-w-6xl mx-auto px-4 pt-5 pb-3 flex items-center justify-between gap-2">
+   <Link to="/" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600"><ArrowLeft className="w-4 h-4"/>{lang==='en'?'All stories':'전체 기사'}</Link>
+   <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl text-xs font-bold"><Globe className="w-4 h-4 ml-2 text-slate-500"/><button aria-pressed={lang==='ko'} onClick={()=>{setLang('ko');setTranslationError('');}} className={'px-3 py-2 rounded-lg '+(lang==='ko'?'bg-[#231522] text-white':'text-slate-600')}>한국어</button><button aria-pressed={lang==='en'} disabled={translating} onClick={chooseEnglish} className={'px-3 py-2 rounded-lg '+(lang==='en'?'bg-[#231522] text-white':'text-slate-600')}>{translating?'Translating…':'English'}</button></div>
+  </div>
+  {translationError&&<p role="status" className="max-w-6xl mx-auto px-5 pb-3 text-sm text-rose-800">{translationError}</p>}
+  <header className="bg-[#19121f] text-white overflow-hidden">
+   <div className={'max-w-6xl mx-auto px-5 md:px-8 py-10 md:py-16 grid gap-8 items-center '+(cover?'md:grid-cols-[1.15fr_0.85fr]':'')}>
+    <div><div className="flex gap-2 text-rose-300 text-xs font-semibold uppercase tracking-wider mb-5"><Film className="w-4 h-4"/> {post.theme==='엔터'?label:lang==='en'?'Life & Culture':post.theme} {body.tags?.[0]&&' / '+body.tags[0]}</div><h1 className="font-black text-[clamp(1.7rem,4vw,2.65rem)] leading-[1.3] tracking-tight">{title}</h1><p className="text-slate-300 text-sm md:text-base leading-relaxed mt-4">{description}</p><div className="mt-6 flex flex-wrap items-center gap-3 text-xs text-slate-300"><span>moviedown</span><span>·</span><time dateTime={post.published||post.created}>{new Date(post.published||post.created).toLocaleDateString(lang==='en'?'en-US':'ko-KR',{timeZone:'Asia/Seoul'})}</time>{en&&<span>· AI translation</span>}</div></div>
+    {cover&&<figure className="aspect-[16/10] bg-white/5 rounded-2xl overflow-hidden"><img src={'/api/hub/'+encodeURIComponent(cover)} alt={title} className="w-full h-full object-cover" fetchPriority="high"/></figure>}
+   </div>
+  </header>
+  {owner&&<div className="max-w-6xl mx-auto px-4 py-3 flex justify-end gap-3 text-xs"><button onClick={()=>setShowExportModal(true)} className="flex gap-1.5 items-center font-bold text-emerald-700"><Share2 className="w-4 h-4"/> 블로그 내보내기</button><Link to="/my" className="font-bold text-rose-700">내 글 관리</Link></div>}
+  <div className="max-w-6xl mx-auto grid lg:grid-cols-[minmax(0,1fr)_260px] gap-6 px-4 py-8 md:py-12">
+   <article className="bg-white rounded-2xl border border-slate-200 px-5 py-7 sm:px-10 sm:py-10 min-w-0">
+    {body.intro&&<p className="text-[16px] md:text-[18px] leading-[1.9] font-medium text-slate-700 border-l-4 border-rose-600 pl-4 mb-7">{body.intro}</p>}
+    {post.status==='published'&&<div className="mb-8"><MiloAdSlot slot="jSqPPFOXz8ZB2iiSSi3m" contentId={String(post.id)} compact/></div>}
+    {(body.sections||[]).map((s,i)=><section key={i} id={'section-'+i} className="scroll-mt-24 mb-10"><h2 className="text-xl font-extrabold text-[#231522] leading-snug border-b border-slate-100 pb-3 mb-4">{s.heading}</h2>{s.imageId&&<figure className="mb-5"><img src={'/api/hub/'+encodeURIComponent(s.imageId)} alt={s.caption||s.heading} className="w-full max-h-[420px] aspect-[16/10] object-cover rounded-xl" loading="lazy" decoding="async"/>{s.caption&&<figcaption className="text-center text-xs text-slate-500 mt-2">{s.caption}</figcaption>}</figure>}{s.paragraphs.map((p,j)=><p key={j} className="text-[15px] md:text-[16px] leading-[1.95] text-slate-700 mb-4 whitespace-pre-wrap break-words">{p}</p>)}</section>)}
+    {body.summary&&<section className="bg-[#faf6f7] p-5 sm:p-6 rounded-xl border border-rose-100"><h2 className="text-base text-rose-800 font-bold mb-3">{lang==='en'?'Editor’s note':'에디터 노트'}</h2><p className="text-sm leading-relaxed text-slate-700">{body.summary}</p></section>}
+    {!!kr.sources?.length&&<section className="mt-8 border-t pt-5"><h2 className="text-sm font-bold mb-2">{lang==='en'?'Sources':'참고 출처'}</h2><ul className="space-y-2">{kr.sources.filter(s=>typeof s.url==='string'&&s.url.startsWith('https://')).map((source,i)=><li key={i}><a href={source.url} target="_blank" rel="noopener noreferrer" className="text-sm text-rose-800 hover:underline inline-flex items-center gap-1">{source.title||source.url}<ExternalLink className="w-3.5 h-3.5"/></a></li>)}</ul></section>}
+    <div className="mt-6 flex flex-wrap gap-2">{body.tags?.map((tag,i)=><span key={i} className="text-xs bg-slate-100 text-slate-600 rounded-full px-3 py-1">#{tag.replace(/^#/,'')}</span>)}</div>
+    {owner&&<button onClick={()=>setShowExportModal(true)} className="mt-6 inline-flex gap-2 items-center text-sm font-bold text-emerald-700"><Copy className="w-4 h-4"/> 블로그 서식 내보내기</button>}
+   </article>
+   <aside className="space-y-4"><div className="lg:sticky lg:top-24 bg-white border border-slate-200 rounded-2xl p-5"><h2 className="font-bold text-sm mb-4">{lang==='en'?'In this story':'이 기사에서'}</h2><nav className="flex flex-col gap-3">{body.sections?.map((s,i)=><a key={i} href={'#section-'+i} className="flex items-start gap-2 text-xs leading-relaxed text-slate-600 hover:text-rose-700"><span className="text-rose-700 font-bold">{String(i+1).padStart(2,'0')}</span>{s.heading}</a>)}</nav><Link to="/?theme=엔터" className="mt-6 inline-flex text-xs font-bold text-rose-800">{lang==='en'?'More entertainment':'엔터 뉴스 더 보기'} <ChevronRight className="w-4 h-4"/></Link></div></aside>
+  </div>
+  <BlogExportModal post={post} isOpen={showExportModal} onClose={()=>setShowExportModal(false)}/>
+ </div>;
 }
 
 // --- COMPONENT: LOGIN ---
@@ -1206,10 +1097,10 @@ function Login() {
       <div className="bg-white rounded-3xl border border-slate-200 p-8 shadow-sm space-y-6">
         <div className="text-center space-y-2">
           <div className="w-12 h-12 bg-indigo-100 rounded-2xl flex items-center justify-center text-indigo-600 font-black text-xl mx-auto">
-            H5
+            <Film className="w-5 h-5" />
           </div>
           <h1 className="text-xl font-bold text-slate-950">
-            {isRegister ? '허브스튜디오5 작가 가입' : '허브스튜디오5 작가 로그인'}
+            {isRegister ? 'moviedown 작가 가입' : 'moviedown 작가 로그인'}
           </h1>
           <p className="text-xs text-slate-400">
             {isRegister ? '새로운 스토리 에디터 작가로 합류하세요' : '에디터 계정으로 연동하고 감성 글을 발행해 보세요'}
@@ -1300,7 +1191,7 @@ function Studio() {
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [exportModalPost, setExportModalPost] = useState<any | null>(null);
 
-  const themes = ['전체', '여행·맛집', '카페', '생활', '제품', '파크골프'];
+  const themes = ['전체', '엔터', '여행·맛집', '카페', '생활', '제품', '파크골프'];
 
   useEffect(() => {
     if(authLoading)return;

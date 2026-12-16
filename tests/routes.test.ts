@@ -4,14 +4,14 @@ import {IncomingMessage,ServerResponse} from 'node:http';
 import {Socket} from 'node:net';
 import {fields,decode,projectId} from '../server/store.js';
 process.env.VERCEL='1';process.env.NODE_ENV='test';process.env.GEMINI_API_KEY='test-key';
-const {default:handler}=await import('../api/index.js');
-const records=new Map<string,any>();let version=0;let denied=false;let aiFailed=false;
+const {default:handler}=await import('../server/handler.js');
+const records=new Map<string,any>();let version=0;let denied=false;let aiFailed=false;let aiCalls=0;
 const body={title:'실제 생성 <script>alert(1)</script>',description:'고유 설명',intro:'실제 본문 소개',sections:[{heading:'소제목',paragraphs:['실제 본문 문단'],imageId:'image-real',caption:'실제 사진'}],summary:'마무리',tags:['여행']};
 const stamp=()=>new Date(Date.parse('2026-10-01T00:00:00Z')+(++version)*1000).toISOString();
 globalThis.fetch=async(input:any,options:any={})=>{
  const url=String(input);const payload=options.body?JSON.parse(options.body):{};
- if(url.includes('identitytoolkit.googleapis.com'))return payload.idToken==='valid-a'?Response.json({users:[{localId:'owner-a',email:'test@example.com'}]}):payload.idToken==='valid-b'?Response.json({users:[{localId:'owner-b'}]}):Response.json({error:{message:'invalid'}},{status:400});
- if(url.includes('generativelanguage.googleapis.com')){
+ if(url.includes('identitytoolkit.googleapis.com'))return payload.idToken==='valid-admin'?Response.json({users:[{localId:'owner-a',email:'cyber924@naver.com'}]}):payload.idToken==='valid-a'?Response.json({users:[{localId:'owner-a',email:'test@example.com'}]}):payload.idToken==='valid-b'?Response.json({users:[{localId:'owner-b'}]}):Response.json({error:{message:'invalid'}},{status:400});
+ if(url.includes('generativelanguage.googleapis.com')){aiCalls++;
   if(aiFailed)return Response.json({error:{message:'model failed'}},{status:503});
   const result=payload.generationConfig?.responseSchema?.properties?.score?{score:80,strengths:['좋음'],weaknesses:['교열'],improvedText:{...body,intro:'실제 검수 개선안'}}:body;
   return Response.json({candidates:[{content:{parts:[{text:JSON.stringify(result)}],role:'model'},finishReason:'STOP'}]});
@@ -24,7 +24,7 @@ globalThis.fetch=async(input:any,options:any={})=>{
  }
  if(url.includes(':commit')){
   if(denied)return Response.json({error:{message:'permission denied'}},{status:403});
-  assert.equal(options.headers.Authorization,'Bearer valid-a');
+  assert.ok(['Bearer valid-a','Bearer valid-admin'].includes(options.headers.Authorization));
   for(const w of payload.writes){const path=w.update?.name||w.delete,old=records.get(path);if(w.currentDocument.exists===false&&old||w.currentDocument.updateTime&&old?.updateTime!==w.currentDocument.updateTime)return Response.json({error:{message:'conflict'}},{status:409});if(w.update)assert.equal(w.update.fields.ownerId.stringValue,'owner-a');}
   const results:any[]=[];
   for(const w of payload.writes){if(w.delete){records.delete(w.delete);results.push({});}else{const updateTime=stamp();records.set(w.update.name,{...w.update,updateTime});results.push({updateTime});}}
@@ -74,14 +74,22 @@ test('initial HTML, full detail body, unique canonical and sitemap agree on actu
  for(const path of ['/']){const r=await exchange(path);const html=await r.text();assert.equal(r.status,200);assert.ok(html.includes(`href="/blog/${id}"`));assert.equal((html.match(/rel="canonical"/g)||[]).length,1);}
  const detail=await exchange('/blog/'+id),html=await detail.text();assert.equal(detail.status,200);assert.ok(html.includes('실제 본문 문단'));assert.ok(html.includes('BlogPosting'));assert.ok(html.includes('&lt;script&gt;'));assert.ok(!html.includes('<script>alert(1)</script>'));assert.equal((html.match(/name="description"/g)||[]).length,1);
  const sitemap=await (await exchange('/sitemap.xml')).text();assert.ok(sitemap.includes('/blog/'+id));assert.ok(!sitemap.includes('run.app'));
- assert.ok(!sitemap.includes('<loc>https://hubstudio5.vercel.app/webzine</loc>'));
+ assert.ok(!sitemap.includes('<loc>https://moviedown.store/webzine</loc>'));
  const archive=await exchange('/webzine');assert.equal(archive.status,308);assert.equal(archive.headers.get('location'),'/');
  const legacy=await exchange('/blog');assert.equal(legacy.status,308);assert.equal(legacy.headers.get('location'),'/');
  assert.equal((await exchange('/blog/'+id)).status,200);
- assert.match(html,/<meta property="og:image" content="https:\/\/hubstudio5.vercel.app\/api\/hub\/image-real">/);
- assert.match(html,/<meta name="twitter:image" content="https:\/\/hubstudio5.vercel.app\/api\/hub\/image-real">/);
- const homeHtml=await (await exchange('/')).text();assert.match(homeHtml,/<meta property="og:image" content="https:\/\/hubstudio5.vercel.app\/api\/hub\/img_jeju_ocean">/);
+ assert.ok(html.includes('<meta property="og:image" content="https://moviedown.store/api/hub/image-real">'));
+ assert.ok(html.includes('<meta name="twitter:image" content="https://moviedown.store/api/hub/image-real">'));
+ const homeHtml=await (await exchange('/')).text();assert.ok(homeHtml.includes('https://moviedown.store/moviedown-og.png'));
  const missing=await exchange('/blog/nonexistent');assert.equal(missing.status,404);assert.ok((await missing.text()).includes('noindex'));
+});
+test('admin writes one reusable English translation without modifying the published revision',async()=>{
+ const before=aiCalls;
+ const absent=await exchange('/api/hub/posts/'+id+'/english');assert.equal((await absent.json()).translation,null);
+ const result=await exchange('/api/action/translate','POST',{id},'valid-admin');assert.equal(result.status,200);assert.equal((await result.json()).cached,false);
+ const publicly=await exchange('/api/hub/posts/'+id+'/english');assert.ok((await publicly.json()).translation);
+ const repeated=await exchange('/api/action/translate','POST',{id},'valid-admin');assert.equal((await repeated.json()).cached,true);assert.equal(aiCalls,before+1);
+ const original=await (await exchange('/api/hub/posts/'+id)).json();assert.equal(original.post.version,3);assert.ok(!original.post.content.includes('_movieEnglish'));
 });
 test('AI failure is reported instead of an invented 95-point review or canned generated article',async()=>{
  aiFailed=true;const before=records.size;const r=await exchange('/api/action/review','POST',{id,expectedVersion:3},'valid-a');aiFailed=false;
@@ -94,4 +102,11 @@ test('review, atomic revision backup, restore and removal persist through the sa
  const restored=await exchange('/api/action/restore-revision','POST',{id,version:3,expectedVersion:4},'valid-a');assert.equal(restored.status,200);
  assert.equal((await exchange('/api/action/revisions/'+id,'GET',undefined,'valid-b')).status,404);
  const removed=await exchange('/api/action/update-post','POST',{id,status:'deleted',expectedVersion:5},'valid-a');assert.equal(removed.status,200);assert.equal((await exchange('/blog/'+id)).status,404);
+});
+
+test('Milo routes require the verified administrator account and English cache is public only for published originals',async()=>{
+ assert.equal((await exchange('/api/action/milo/status')).status,401);
+ assert.equal((await exchange('/api/action/milo/run','POST',{},'valid-a')).status,403);
+ assert.equal((await exchange('/api/action/translate','POST',{id},'valid-a')).status,403);
+ assert.equal((await exchange('/api/hub/posts/'+id+'/english')).status,404);
 });

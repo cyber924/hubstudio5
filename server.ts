@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
 import * as store from './server/store.js';
 import { mountSeo } from './server/seo.js';
+import { mountMovie } from './server/movie.js';
 dotenv.config();
 const app=express();
 app.use(express.json({limit:'2mb'}));
@@ -12,7 +13,7 @@ const FIRESTORE_BASE=`https://firestore.googleapis.com/v1/projects/${store.proje
 const FIREBASE_API_KEY=store.apiKey;
 const GEMINI_API_KEY=process.env.GEMINI_API_KEY||'';
 const GEMINI_MODEL=process.env.GEMINI_MODEL||'gemini-3.8-flash';
-const SITE_URL='https://hubstudio5.vercel.app';
+const SITE_URL='https://moviedown.store';
 const ai={models:{generateContent:async(input:any)=>{if(!GEMINI_API_KEY)throw store.err('Vercel에 GEMINI_API_KEY를 설정한 뒤 재배포하세요.');return new GoogleGenAI({apiKey:GEMINI_API_KEY}).models.generateContent(input);}}};
 const wrap=(fn:any)=>(req:any,res:any,next:any)=>Promise.resolve(fn(req,res,next)).catch(next);
 async function authenticateUser(req:any,res:any,next:any){
@@ -25,6 +26,7 @@ app.get('/api/config-status',(_req,res)=>res.json({configured:!!GEMINI_API_KEY,s
 app.get('/api/auth/me',authenticateUser,(req:any,res)=>res.json({user:{uid:req.user.uid,email:req.user.email}}));
 app.all('/api/auth/*',(_req,res)=>res.status(410).json({error:'브라우저 Firebase 로그인으로 인증하세요.'}));
 app.use('/api/action',authenticateUser);
+mountMovie(app,ai,GEMINI_MODEL);
 function toFirestoreValue(val: any): any {
   if (val === null || val === undefined) return { nullValue: null };
   if (typeof val === 'string') return { stringValue: val };
