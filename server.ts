@@ -330,6 +330,7 @@ app.post('/api/action/generate-content', async (req: any, res) => {
       required: ["title", "description", "intro", "sections", "summary", "tags"]
     };
 
+    const foodBrief=(theme==='여행·맛집'||theme==='카페')&&/맛집|흑돼지|음식점\s*(?:추천|방문|비교)|식당\s*(?:추천|방문|고르|선택|비교|예약)|카페\s*(?:추천|고르|방문|투어|선택)|외식\s*(?:추천|장소)|먹거리\s*여행|브런치\s*(?:맛집|추천)/i.test(title)?"\n맛집·카페 추천 기사 전용: 지역, 메뉴, 일행 취향과 방문 목적을 먼저 자유롭게 종합하여 모델이 알고 있는 실제 식당 후보를 추천한다. 일반적인 선택 요령만 반복하지 말고 각 식당의 정확한 상호·지점명을 소제목에 표시하며 2~3곳의 주요 메뉴, 알려진 위치, 추천 이유, 좌석·청결·주차·그릴링 등 관련 방문 조건을 비교한다. 최신 영업시간·가격·전화·서비스는 출처가 있으면 활용하고 확인하지 못한 항목은 확인 필요로 표시한다. 사진은 참고 자료이며 식당 선정에 강제 연결하지 않는다. 실제 체험·후기를 꾸미거나 존재하지 않는 업체·출처를 만들지 않는다. 본문은 한국어 공백 포함 약 2000자(1800~2200자 목표)로 구성한다.":'';
     const prompt = `테마: "${theme}"
 선택된 글 제목: "${title}"
 
@@ -343,6 +344,7 @@ ${imagesSpec}
 4. 도입부(intro)와 마무리 요약(summary), 연관 해시태그(tags)도 감성적이고 유익하게 작성하십시오.
 5. 제목·설명·캡션·태그 제외, 도입문 + 모든 본문 문단 + 요약의 한국어 글자 수 합계(공백 포함)를 약 1,500자, 목표 1,300~1,700자로 작성하십시오. 사진 2~5장에 따라 문단 길이를 조정합니다. 섹션마다 2~4개 실질적인 문단으로 구성하고 반복·허위 사실로 분량을 채우지 마십시오. 엔터 뉴스라면 확인되지 않은 출연진·일정·사실을 지어내지 마십시오.
 
+${foodBrief}
 출력은 반드시 지정된 JSON schema를 완벽하게 준수해야 합니다.`;
 
     let postContent: any = null;
@@ -359,8 +361,8 @@ ${imagesSpec}
     } catch (aiErr:any) { throw store.err('AI 글 생성 실패: '+aiErr.message); }
     if(!postContent?.sections?.length)throw store.err('AI가 유효한 본문을 반환하지 않았습니다.');
 
-    if(articleLength(postContent)<1100||articleLength(postContent)>2100){
-      try{const expandedResponse=await ai.models.generateContent({model:GEMINI_MODEL,contents:prompt+'\n이전 원고:'+JSON.stringify(postContent)+'\n위 원고의 실제 글자 수는 '+articleLength(postContent)+'자입니다. 기존 사실과 이미지 순서, 구조를 그대로 보존하며 한국어 본문을 1,500자 내외로 조정하세요. 확인되지 않은 사실을 추가하지 마십시오.',config:{responseMimeType:'application/json',responseSchema:postSchema}});const expanded=JSON.parse(expandedResponse.text||'{}');if(Array.isArray(expanded.sections)&&expanded.sections.length&&Math.abs(articleLength(expanded)-1500)<Math.abs(articleLength(postContent)-1500))postContent=expanded;}catch{/* Keep the valid original if length adjustment fails. */}
+    if(foodBrief?articleLength(postContent)<1600||articleLength(postContent)>2550:articleLength(postContent)<1100||articleLength(postContent)>2100){
+      try{const expandedResponse=await ai.models.generateContent({model:GEMINI_MODEL,contents:prompt+'\n이전 원고:'+JSON.stringify(postContent)+'\n위 원고의 실제 글자 수는 '+articleLength(postContent)+'자입니다. 기존 사실과 이미지 순서, 구조를 그대로 보존하며 한국어 본문을 '+(foodBrief?'2,000자':'1,500자')+' 내외로 조정하세요. 확인되지 않은 사실을 추가하지 마십시오.',config:{responseMimeType:'application/json',responseSchema:postSchema}});const expanded=JSON.parse(expandedResponse.text||'{}');if(Array.isArray(expanded.sections)&&expanded.sections.length&&Math.abs(articleLength(expanded)-(foodBrief?2000:1500))<Math.abs(articleLength(postContent)-(foodBrief?2000:1500)))postContent=expanded;}catch{/* Keep the valid original if length adjustment fails. */}
     }
 
     // Ensure valid image IDs are mapped in sequence
