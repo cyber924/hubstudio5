@@ -6,6 +6,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 import * as store from './server/store.js';
 import { mountSeo } from './server/seo.js';
 import { mountMovie } from './server/movie.js';
+import { mountAgent, preserveSchedule } from './server/agent.js';
 import {getPublicImages,attachPublicCovers} from './server/gallery.js';
 import {canonicalTheme,postMatchesTheme,articleLength,imageMatchesTheme} from './src/lib/content.js';
 dotenv.config();
@@ -29,6 +30,7 @@ app.get('/api/auth/me',authenticateUser,(req:any,res)=>res.json({user:{uid:req.u
 app.all('/api/auth/*',(_req,res)=>res.status(410).json({error:'브라우저 Firebase 로그인으로 인증하세요.'}));
 app.use('/api/action',authenticateUser);
 mountMovie(app,ai,GEMINI_MODEL);
+mountAgent(app,ai,GEMINI_MODEL);
 function toFirestoreValue(val: any): any {
   if (val === null || val === undefined) return { nullValue: null };
   if (typeof val === 'string') return { stringValue: val };
@@ -479,7 +481,7 @@ app.post('/api/action/update-post',wrap(async(req:any,res:any)=>{
  const p=await store.ownPost(id,req.user.uid,req.user.idToken);store.assertVersion(p,expectedVersion);
  const now=new Date().toISOString();
  const next={...p,status,title:title??p.title,description:description??p.description,content:content===undefined?p.content:typeof content==='string'?content:JSON.stringify(content),updated:now,published:status==='published'?p.published||now:'',version:p.version+1};
- JSON.parse(next.content);
+ next.content=preserveSchedule(p,next.content,status);
  const saved=await store.save(next,req.user.uid,req.user.idToken,p,content!==undefined&&next.content!==p.content);
  res.json({success:true,post:store.clientPost(saved)});
 }));
@@ -489,7 +491,7 @@ app.post('/api/action/apply-review',wrap(async(req:any,res:any)=>{
  if(!review?.reviewResult?.improvedText)throw store.err('먼저 원고를 검수하세요.',400);
  if(review.baseVersion!==p.version||review.baseTime!==p._time)throw store.err('검수 이후 원고가 바뀌었습니다. 다시 검수하세요.',409);
  const body=review.reviewResult.improvedText;
- const saved=await store.save({...p,title:body.title||p.title,description:body.description||p.description,content:JSON.stringify(body),version:p.version+1,updated:new Date().toISOString()},req.user.uid,req.user.idToken,p,true);
+ const saved=await store.save({...p,title:body.title||p.title,description:body.description||p.description,content:preserveSchedule(p,JSON.stringify(body),p.status),version:p.version+1,updated:new Date().toISOString()},req.user.uid,req.user.idToken,p,true);
  res.json({success:true,version:saved.version});
 }));
 app.get('/api/action/revisions/:id',wrap(async(req:any,res:any)=>{await store.ownPost(req.params.id,req.user.uid,req.user.idToken);res.json({revisions:await store.revisions(req.params.id,req.user.uid,req.user.idToken)});}));
@@ -497,7 +499,7 @@ app.post('/api/action/restore-revision',wrap(async(req:any,res:any)=>{
  const p=await store.ownPost(req.body.id,req.user.uid,req.user.idToken);store.assertVersion(p,req.body.expectedVersion);
  const target=(await store.revisions(p.id,req.user.uid,req.user.idToken)).find(r=>r.version===req.body.version);
  if(!target)throw store.err('복원할 버전을 찾을 수 없습니다.',404);
- const saved=await store.save({...p,title:target.title,description:target.description,content:target.content,version:p.version+1,updated:new Date().toISOString()},req.user.uid,req.user.idToken,p,true);
+ const saved=await store.save({...p,title:target.title,description:target.description,content:preserveSchedule(p,target.content,p.status),version:p.version+1,updated:new Date().toISOString()},req.user.uid,req.user.idToken,p,true);
  res.json({success:true,version:saved.version});
 }));
 app.get('/api/action/my-posts',wrap(async(req:any,res:any)=>res.json({posts:(await store.ownPosts(req.user.uid,req.user.idToken)).map(store.clientPost)})));

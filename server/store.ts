@@ -74,4 +74,4 @@ export async function identity(token:string){
  const r=await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${apiKey}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:token}),signal:AbortSignal.timeout(10000)});
  const body:any=await r.json();const u=body.users?.[0];if(!r.ok||!u?.localId||u.disabled)throw err('로그인이 만료되었습니다. 다시 로그인하세요.',401);return {uid:u.localId,email:u.email,idToken:token};
 }
-export function clientPost(p:any){const {_time,_docId,_collection,...data}=p;const b=JSON.parse(data.content||'{}');delete b._movieEnglish;delete b._movieTranslationLock;return {...data,content:JSON.stringify(b)};}
+export function clientPost(p:any){const {_time,_docId,_collection,...data}=p;const b=JSON.parse(data.content||'{}');delete b._movieEnglish;delete b._movieTranslationLock;const scheduledAt=data.status==='draft'&&typeof b._movieScheduledAt==='string'?b._movieScheduledAt:'';delete b._movieScheduledAt;return {...data,scheduledAt,content:JSON.stringify(b)};}

@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 
 import MiloAdSlot from './MovieAd';
+import MovieAgentPanel from './MovieAgentPanel';
 import {canonicalTheme,imageMatchesTheme,imageMatchesSearch,paginate,articleLength,PAGE_SIZE} from './lib/content';
 import {auth,authFetch} from './lib/firebase';
 import {onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut} from 'firebase/auth';
@@ -81,6 +82,7 @@ interface BlogPost {
   version: number;
   coverImageId?:string;
   coverImageCaption?:string;
+  scheduledAt?:string;
 }
 
 interface ReviewResult {
@@ -955,7 +957,11 @@ function useMovieAutopublish(user:UserSession|null){
   if(!isMovieAdmin(user))return;
   let active=true,working=false;
   const tick=async()=>{
-   if(!active||working||!isAutoEnabled())return;
+   if(!active||working||document.visibilityState==='hidden')return;
+   working=true;
+   try{const due=await safeApiCall('/api/action/milo/due',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(due.published)window.dispatchEvent(new Event('movie-published'));}
+   catch{/* Retry during the next signed-in visit. */}finally{working=false;}
+   if(!active||!isAutoEnabled())return;
    const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',hourCycle:'h23'}).format(new Date()));
    if(hour<8)return;
    const key='movie-auto-attempt:'+movieDay();
@@ -976,7 +982,7 @@ function MovieAgent(){
  const publish=async()=>{setBusy(true);setError('');try{const s=await runMovie();setStatus(s);showToast('오늘 발행 '+s.published+'/5건 확인','success');}catch(e:any){setError(e.message);showToast(e.message,'error');}finally{setBusy(false);}};
  if(loading)return <div className="p-12 text-center text-sm">계정 확인 중…</div>;
  if(!isMovieAdmin(user))return <div className="p-12 text-center"><h1 className="font-bold text-xl">관리자 전용</h1><Link to="/login" className="text-rose-700 text-sm">로그인</Link></div>;
- return <div className="max-w-5xl mx-auto px-4 py-10 space-y-6">
+ return <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-6">
   <header className="flex flex-wrap justify-between gap-4 items-start"><div><div className="flex gap-2 items-center text-rose-700 text-xs font-bold"><Bot className="w-4 h-4"/> MILO OPERATIONS</div><h1 className="text-2xl font-black mt-2">마일로 운영 에이전트</h1><p className="text-sm text-slate-500 mt-2">매일 오전 8시(한국 시간) 엔터 콘텐츠 5건 · 드라마, 영화, 예능</p></div><button onClick={refresh} className="bg-white border rounded-xl px-4 py-2 text-sm font-medium flex items-center gap-2"><RefreshCw className="w-4 h-4"/> 새로고침</button></header>
   <div className="rounded-xl border border-amber-200 bg-amber-50 text-amber-900 p-4 text-sm">관리자 로그인 및 사이트 접속 상태에서만 자동 발행됩니다. 출처가 확인되지 않은 뉴스는 발행하지 않습니다.</div>
   <div className="grid grid-cols-2 md:grid-cols-3 gap-3">{[['오늘 발행',status?status.published+'/5':'—'],['전체 엔터 발행',status?.total??'—'],['자동 발행',enabled?'활성':'중지']].map(([label,value])=><section key={label} className="rounded-2xl border bg-white p-5"><div className="text-xs text-slate-500">{label}</div><div className="text-2xl font-extrabold mt-2">{value}</div></section>)}</div>
@@ -986,6 +992,7 @@ function MovieAgent(){
    <div className="border-t pt-4"><h3 className="text-sm font-bold mb-2">오늘 발행된 기사</h3>{status?.posts?.length?status.posts.map((p:any)=><Link key={p.id} to={'/blog/'+p.id} className="flex items-center justify-between gap-3 py-3 border-b text-sm hover:text-rose-700">{p.title}<ChevronRight className="w-4 h-4 shrink-0"/></Link>):<p className="text-sm text-slate-500">오늘 발행된 엔터 기사가 없습니다.</p>}</div>
    <div className="flex flex-wrap gap-3 text-sm"><Link to="/my" className="text-rose-700 font-semibold">콘텐츠 수정 · 미발행 관리 →</Link><Link to="/studio" className="text-rose-700 font-semibold">수동 글 작성 →</Link><Link to="/?theme=엔터" className="text-rose-700 font-semibold">공개 웹진 →</Link></div>
   </section>
+  <MovieAgentPanel api={safeApiCall} onChanged={()=>window.dispatchEvent(new Event('movie-published'))}/>
  </div>;
 }
 function BlogDetail() {
@@ -1031,14 +1038,13 @@ function MovieDetail({id}:{id:string}){
   <div className="max-w-6xl mx-auto grid lg:grid-cols-[minmax(0,1fr)_260px] gap-6 px-4 py-8 md:py-12">
    <article className="bg-white rounded-2xl border border-slate-200 px-5 py-7 sm:px-10 sm:py-10 min-w-0">
     {body.intro&&<p className="text-[16px] md:text-[18px] leading-[1.9] font-medium text-slate-700 border-l-4 border-rose-600 pl-4 mb-7">{body.intro}</p>}
-    {post.status==='published'&&<div className="mb-8"><MiloAdSlot slot="jSqPPFOXz8ZB2iiSSi3m" contentId={String(post.id)} compact/></div>}
     {(body.sections||[]).map((s,i)=><section key={i} id={'section-'+i} className="scroll-mt-24 mb-10"><h2 className="text-xl font-extrabold text-[#231522] leading-snug border-b border-slate-100 pb-3 mb-4">{s.heading}</h2>{s.imageId&&<figure className="mb-5"><img src={'/api/hub/'+encodeURIComponent(s.imageId)} alt={s.caption||s.heading} className="w-full max-h-[420px] aspect-[16/10] object-cover rounded-xl" loading="lazy" decoding="async"/>{s.caption&&<figcaption className="text-center text-xs text-slate-500 mt-2">{s.caption}</figcaption>}</figure>}{s.paragraphs.map((p,j)=><p key={j} className="text-[15px] md:text-[16px] leading-[1.95] text-slate-700 mb-4 whitespace-pre-wrap break-words">{p}</p>)}</section>)}
     {body.summary&&<section className="bg-[#faf6f7] p-5 sm:p-6 rounded-xl border border-rose-100"><h2 className="text-base text-rose-800 font-bold mb-3">{lang==='en'?'Editor’s note':'에디터 노트'}</h2><p className="text-sm leading-relaxed text-slate-700">{body.summary}</p></section>}
     {!!kr.sources?.length&&<section className="mt-8 border-t pt-5"><h2 className="text-sm font-bold mb-2">{lang==='en'?'Sources':'참고 출처'}</h2><ul className="space-y-2">{kr.sources.filter(s=>typeof s.url==='string'&&s.url.startsWith('https://')).map((source,i)=><li key={i}><a href={source.url} target="_blank" rel="noopener noreferrer" className="text-sm text-rose-800 hover:underline inline-flex items-center gap-1">{source.title||source.url}<ExternalLink className="w-3.5 h-3.5"/></a></li>)}</ul></section>}
     <div className="mt-6 flex flex-wrap gap-2">{body.tags?.map((tag,i)=><span key={i} className="text-xs bg-slate-100 text-slate-600 rounded-full px-3 py-1">#{tag.replace(/^#/,'')}</span>)}</div>
     {owner&&<button onClick={()=>setShowExportModal(true)} className="mt-6 inline-flex gap-2 items-center text-sm font-bold text-emerald-700"><Copy className="w-4 h-4"/> 블로그 서식 내보내기</button>}
    </article>
-   <aside className="space-y-4"><div className="lg:sticky lg:top-24 bg-white border border-slate-200 rounded-2xl p-5"><h2 className="font-bold text-sm mb-4">{lang==='en'?'In this story':'이 기사에서'}</h2><nav className="flex flex-col gap-3">{body.sections?.map((s,i)=><a key={i} href={'#section-'+i} className="flex items-start gap-2 text-xs leading-relaxed text-slate-600 hover:text-rose-700"><span className="text-rose-700 font-bold">{String(i+1).padStart(2,'0')}</span>{s.heading}</a>)}</nav><Link to="/?theme=엔터" className="mt-6 inline-flex text-xs font-bold text-rose-800">{lang==='en'?'More entertainment':'엔터 뉴스 더 보기'} <ChevronRight className="w-4 h-4"/></Link></div></aside>
+   <aside className="min-w-0 order-first lg:order-none"><div className="lg:sticky lg:top-24 space-y-4"><div className="bg-white border border-slate-200 rounded-2xl p-5"><h2 className="font-bold text-sm mb-4">{lang==='en'?'In this story':'이 기사에서'}</h2><nav className="flex flex-col gap-3">{body.sections?.map((s,i)=><a key={i} href={'#section-'+i} className="flex items-start gap-2 text-xs leading-relaxed text-slate-600 hover:text-rose-700"><span className="text-rose-700 font-bold">{String(i+1).padStart(2,'0')}</span>{s.heading}</a>)}</nav><Link to="/?theme=엔터" className="mt-6 inline-flex text-xs font-bold text-rose-800">{lang==='en'?'More entertainment':'엔터 뉴스 더 보기'} <ChevronRight className="w-4 h-4"/></Link></div>{post.status==='published'&&<MiloAdSlot slot="jSqPPFOXz8ZB2iiSSi3m" contentId={String(post.id)} placement="sidebar"/>}</div></aside>
   </div>
   <BlogExportModal post={post} isOpen={showExportModal} onClose={()=>setShowExportModal(false)}/>
  </div>;
@@ -1973,6 +1979,7 @@ function Studio() {
 
 // --- COMPONENT: MY POSTS (내 글 관리) ---
 function MyPosts() {
+  const [params,setParams]=useSearchParams();
   const { user,loading:authLoading } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -2072,6 +2079,8 @@ function MyPosts() {
     setImagePickerSection(null);
     setActiveTab('edit');
   };
+
+  useEffect(()=>{const id=params.get('post');if(loading||!id)return;const p=posts.find(x=>String(x.id)===id);if(p){handleStartEdit(p);setParams({}, {replace:true});}},[posts,loading,params]);
 
   // Save edits
   const handleSaveEdits = async () => {
