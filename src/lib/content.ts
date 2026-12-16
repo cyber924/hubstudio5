@@ -36,7 +36,7 @@ export function paginate<T>(items:T[],page:number,size=PAGE_SIZE){const totalPag
 export function articleLength(b:any){return Array.from([b?.intro,...(Array.isArray(b?.sections)?b.sections.flatMap((s:any)=>Array.isArray(s?.paragraphs)?s.paragraphs:[]):[]),b?.summary].filter(x=>typeof x==='string').join(' ').trim()).length;}
 export function entertainmentCategory(tags:unknown,title:unknown){const words=Array.isArray(tags)?tags:[];for(const t of [...words,String(title||'')]){const v=norm(t);if(/드라마|drama/.test(v))return '드라마';if(/영화|movie|cinema|film/.test(v))return '영화';if(/예능|variety|연예대상/.test(v))return '예능';}return '엔터';}
 export function pickEntertainmentImage(images:ImageMetadata[],category:string){
- const patterns:Record<string,RegExp>={'드라마':/드라마|drama|시리즈|series/i,'영화':/영화|movie|cinema|film|극장/i,'예능':/예능|variety|방송|시상식|연예대상|스튜디오/i};
+ const patterns:Record<string,RegExp>={'드라마':/드라마|drama|시리즈|series/i,'영화':/영화|movie|cinema|film|극장/i,'예능':/예능|variety|방송|시상식|연예대상|콘서트|공연/i};
  const match=patterns[category];if(match){
   const direct=images.find(i=>compact(i.title)===compact(category))||images.find(i=>match.test(i.title))||images.find(i=>i.tags.some(t=>match.test(t)));if(direct)return direct;
  }
