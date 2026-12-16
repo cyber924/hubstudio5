@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 
 import MiloAdSlot from './MovieAd';
+import {canonicalTheme,imageMatchesTheme,imageMatchesSearch,paginate,articleLength,PAGE_SIZE} from './lib/content';
 import {auth,authFetch} from './lib/firebase';
 import {onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut} from 'firebase/auth';
 
@@ -78,6 +79,8 @@ interface BlogPost {
   updated: string;
   published: string;
   version: number;
+  coverImageId?:string;
+  coverImageCaption?:string;
 }
 
 interface ReviewResult {
@@ -95,6 +98,7 @@ interface GalleryImage {
   prompt?: string;
   ratio?: string;
   previewUrl: string;
+  createdAt?:string;
   userHint?: string;
 }
 
@@ -876,7 +880,8 @@ function WebzineHome() {
           {filteredPosts.map(post => {
             const bodyObj = JSON.parse(post.content || '{}') as PostContent;
             // Get cover image if exists
-            const coverImageId = bodyObj.sections?.find(s => s.imageId)?.imageId;
+            const coverImageId = bodyObj.sections?.find(s => s.imageId)?.imageId || post.coverImageId;
+            const imageCaption=post.coverImageCaption||bodyObj.sections?.find(s=>s.imageId)?.caption||'';
             return (
               <article 
                 key={post.id} 
@@ -885,13 +890,14 @@ function WebzineHome() {
                 {coverImageId ? (
                   <div className="h-44 w-full overflow-hidden bg-slate-100 relative">
                     <img 
-                      src={`/api/hub/${coverImageId}`} 
+                      src={`/api/hub/${encodeURIComponent(coverImageId)}`} 
                       alt={post.title} 
                       className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
                       loading="lazy"
                     />
+                    {imageCaption.startsWith('자료 이미지')&&<span className="absolute bottom-2 right-2 bg-black/65 text-white text-[10px] rounded-md px-2 py-1">자료 이미지</span>}
                     <div className="absolute top-3 left-3 px-2.5 py-1 bg-white/90 backdrop-blur-xs rounded-full text-[10px] font-bold text-indigo-600 shadow-sm border border-indigo-500/10">
-                      {post.theme}
+                      {canonicalTheme(post.theme)}
                     </div>
                   </div>
                 ) : (
@@ -905,7 +911,7 @@ function WebzineHome() {
                 
                 <div className="p-5 flex-1 flex flex-col justify-between">
                   <div className="space-y-2.5">
-                    <span className="text-[10px] font-semibold text-rose-700">{post.theme==='엔터' ? bodyObj.tags?.[0] || '엔터' : post.theme}</span>
+                    <span className="text-[10px] font-semibold text-rose-700">{post.theme==='엔터' ? bodyObj.tags?.[0] || '엔터' : canonicalTheme(post.theme)}</span>
                     <h2 className="text-base font-bold text-slate-900 leading-snug line-clamp-2 hover:text-indigo-600">
                       <Link to={`/blog/${post.id}`}>{post.title}</Link>
                     </h2>
@@ -1006,7 +1012,7 @@ function MovieDetail({id}:{id:string}){
  };
  if(loading)return <div className="max-w-5xl mx-auto px-4 py-12 animate-pulse space-y-4"><div className="h-56 bg-slate-200 rounded-2xl"/><div className="h-20 bg-slate-100 rounded-2xl"/></div>;
  if(!post||error)return <div className="max-w-xl mx-auto px-4 py-20 text-center"><AlertCircle className="w-10 h-10 text-rose-500 mx-auto mb-4"/><h1 className="font-bold text-xl">글 조회 실패</h1><p className="text-sm text-slate-500 mt-2">{error}</p><Link to="/" className="inline-flex mt-5 text-rose-700">웹진으로 돌아가기</Link></div>;
- const kr:PostContent=JSON.parse(post.content||'{}'),en=lang==='en'?english:null,body=en||kr,owner=user?.uid===post.owner,cover=kr.sections?.find(s=>s.imageId)?.imageId;
+ const kr:PostContent=JSON.parse(post.content||'{}'),en=lang==='en'?english:null,body=en||kr,owner=user?.uid===post.owner,cover=kr.sections?.find(s=>s.imageId)?.imageId||post.coverImageId,coverCaption=post.coverImageCaption||kr.sections?.find(s=>s.imageId)?.caption||'';
  const title=en?.title||post.title,description=en?.description||post.description;
  const label=lang==='en'?'Entertainment':'엔터테인먼트';
  return <div className="bg-[#f7f6f8] min-h-screen" lang={lang}>
@@ -1018,7 +1024,7 @@ function MovieDetail({id}:{id:string}){
   <header className="bg-[#19121f] text-white overflow-hidden">
    <div className={'max-w-6xl mx-auto px-5 md:px-8 py-10 md:py-16 grid gap-8 items-center '+(cover?'md:grid-cols-[1.15fr_0.85fr]':'')}>
     <div><div className="flex gap-2 text-rose-300 text-xs font-semibold uppercase tracking-wider mb-5"><Film className="w-4 h-4"/> {post.theme==='엔터'?label:lang==='en'?'Life & Culture':post.theme} {body.tags?.[0]&&' / '+body.tags[0]}</div><h1 className="font-black text-[clamp(1.7rem,4vw,2.65rem)] leading-[1.3] tracking-tight">{title}</h1><p className="text-slate-300 text-sm md:text-base leading-relaxed mt-4">{description}</p><div className="mt-6 flex flex-wrap items-center gap-3 text-xs text-slate-300"><span>moviedown</span><span>·</span><time dateTime={post.published||post.created}>{new Date(post.published||post.created).toLocaleDateString(lang==='en'?'en-US':'ko-KR',{timeZone:'Asia/Seoul'})}</time>{en&&<span>· AI translation</span>}</div></div>
-    {cover&&<figure className="aspect-[16/10] bg-white/5 rounded-2xl overflow-hidden"><img src={'/api/hub/'+encodeURIComponent(cover)} alt={title} className="w-full h-full object-cover" fetchPriority="high"/></figure>}
+    {cover&&<figure className="relative aspect-[16/10] bg-white/5 rounded-2xl overflow-hidden"><img src={'/api/hub/'+encodeURIComponent(cover)} alt={coverCaption.startsWith('자료 이미지')?coverCaption:title} className="w-full h-full object-cover" fetchPriority="high"/>{coverCaption.startsWith('자료 이미지')&&<figcaption className="absolute bottom-2 right-2 bg-black/65 text-white text-xs rounded-lg px-3 py-1.5">{lang==='en'?'Illustrative image · ImageHub':coverCaption}</figcaption>}</figure>}
    </div>
   </header>
   {owner&&<div className="max-w-6xl mx-auto px-4 py-3 flex justify-end gap-3 text-xs"><button onClick={()=>setShowExportModal(true)} className="flex gap-1.5 items-center font-bold text-emerald-700"><Share2 className="w-4 h-4"/> 블로그 내보내기</button><Link to="/my" className="font-bold text-rose-700">내 글 관리</Link></div>}
@@ -1163,6 +1169,37 @@ function Login() {
   );
 }
 
+const GALLERY_THEMES=['전체','엔터','여행·맛집','카페','생활','제품','파크골프'];
+function GalleryPagination({count,page,onChange}:{count:number;page:number;onChange:(page:number)=>void}){
+ const total=Math.max(1,Math.ceil(count/PAGE_SIZE));const current=Math.max(1,Math.min(total,page));
+ const nums=Array.from(new Set([1,...Array.from({length:5},(_,i)=>current+i-2).filter(n=>n>=1&&n<=total),total])).sort((x,y)=>x-y);
+ return <div className="flex flex-col items-center gap-3 border-t border-slate-100 pt-4" aria-label="이미지 페이지">
+  <p className="text-xs text-slate-500">총 {count}개 · 페이지 {current}/{total} · 20개씩 보기</p>
+  <nav className="flex flex-wrap items-center justify-center gap-1.5" aria-label="갤러리 페이지 이동">
+   <button type="button" disabled={current===1} onClick={()=>onChange(current-1)} className="px-2.5 py-2 border rounded-lg text-xs font-bold disabled:opacity-40">이전</button>
+   {nums.map((n,i)=><span key={n} className="flex items-center gap-1.5">{i>0&&nums[i-1]<n-1&&<span className="text-xs text-slate-400">…</span>}<button type="button" aria-label={n+'페이지'} aria-current={n===current?'page':undefined} onClick={()=>onChange(n)} className={'h-8 min-w-8 px-2 rounded-lg text-xs font-bold border '+(n===current?'bg-indigo-600 border-indigo-600 text-white':'bg-white text-slate-600 border-slate-200')}>{n}</button></span>)}
+   <button type="button" disabled={current===total} onClick={()=>onChange(current+1)} className="px-2.5 py-2 border rounded-lg text-xs font-bold disabled:opacity-40">다음</button>
+  </nav>
+ </div>;
+}
+function ImageHubPicker({initialTheme,currentId,onSelect,onClose}:{initialTheme:string;currentId?:string;onSelect:(image:GalleryImage)=>void;onClose:()=>void}){
+ const [images,setImages]=useState<GalleryImage[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[theme,setTheme]=useState(GALLERY_THEMES.includes(canonicalTheme(initialTheme))?canonicalTheme(initialTheme):'전체'),[query,setQuery]=useState(''),[page,setPage]=useState(1),[updated,setUpdated]=useState('');
+ const live=useRef(true);
+ const refresh=async()=>{setLoading(true);setError('');try{const d=await safeApiCall('/api/hub/gallery-images',{cache:'no-store'});if(live.current){setImages(Array.isArray(d.images)?d.images:[]);setPage(1);setUpdated(d.updatedAt||new Date().toISOString());}}catch(e:any){if(live.current)setError(e.message||'ImageHub에 연결할 수 없습니다.');}finally{if(live.current)setLoading(false);}};
+ useEffect(()=>{live.current=true;void refresh();const close=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};window.addEventListener('keydown',close);return()=>{live.current=false;window.removeEventListener('keydown',close);};},[]);
+ const filtered=images.filter(i=>imageMatchesTheme(i,theme)&&imageMatchesSearch(i,query));const paged=paginate(filtered,page);
+ return <div className="fixed inset-0 z-[60] bg-slate-950/55 p-3 sm:p-6 flex items-center justify-center" onClick={onClose}>
+  <section role="dialog" aria-modal="true" aria-label="이미지 허브에서 사진 선택" className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[93dvh] overflow-y-auto p-4 sm:p-6 space-y-4" onClick={e=>e.stopPropagation()}>
+   <header className="flex flex-wrap justify-between items-start gap-3"><div><h2 className="text-lg font-black">이미지 허브에서 사진 선택</h2><p className="text-xs text-slate-500 mt-1">공개 이미지 · 최신 저장일순 · 사진 클릭 시 선택</p></div><div className="flex gap-2"><button type="button" disabled={loading} onClick={refresh} className="inline-flex items-center gap-2 text-xs border rounded-xl px-3 py-2 font-bold disabled:opacity-50"><RefreshCw className={'w-4 h-4 '+(loading?'animate-spin':'')}/> 새로고침</button><button type="button" onClick={onClose} aria-label="이미지 선택 닫기" className="p-2 border rounded-xl"><X className="w-4 h-4"/></button></div></header>
+   <div className="flex flex-wrap items-center gap-2">{GALLERY_THEMES.map(t=><button key={t} type="button" onClick={()=>{setTheme(t);setPage(1);}} className={'px-3 py-1.5 rounded-full text-xs font-bold border '+(t===theme?'bg-indigo-600 text-white border-indigo-600':'bg-white text-slate-600')}>{t}</button>)}</div>
+   <div className="flex items-center gap-2"><Search className="w-4 h-4 text-slate-400 shrink-0"/><input autoFocus value={query} onChange={e=>{setQuery(e.target.value);setPage(1);}} placeholder="제목, 장소, 태그 검색" className="flex-1 min-w-0 px-3 py-2 border rounded-xl text-sm"/>{updated&&<span className="hidden sm:block text-[11px] text-slate-500">갱신 {new Date(updated).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul'})}</span>}</div>
+   {error&&<p role="alert" className="p-3 text-sm text-rose-700 bg-rose-50 rounded-lg">{error}</p>}
+   {loading?<div className="py-20 text-sm text-center text-slate-500">이미지허브 최신 이미지 불러오는 중…</div>:filtered.length?<div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">{paged.items.map(img=><button type="button" key={img.id} onClick={()=>onSelect(img)} className={'text-left border rounded-xl overflow-hidden bg-white hover:border-indigo-500 transition '+(currentId===img.id?'ring-2 ring-indigo-500 border-indigo-500':'border-slate-200')}><img src={img.previewUrl} alt={img.title} className="w-full aspect-[16/10] object-cover bg-slate-100" loading="lazy"/><div className="p-2.5"><p className="text-xs font-bold line-clamp-2">{img.title}</p><p className="text-[10px] text-slate-500 mt-1">{currentId===img.id?'현재 적용 이미지':img.createdAt?new Date(img.createdAt).toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul'}):'ImageHub'}</p></div></button>)}</div>:<p className="py-16 text-center text-sm text-slate-500">조건에 맞는 이미지가 없습니다. 전체 또는 다른 테마를 선택하세요.</p>}
+   {!loading&&<GalleryPagination count={filtered.length} page={paged.current} onChange={setPage}/>}
+  </section>
+ </div>;
+}
+
 // --- COMPONENT: STUDIO (AI WRITING WITH GALLERY SELECTION) ---
 function Studio() {
   const { user,loading:authLoading } = useAuth();
@@ -1174,6 +1211,8 @@ function Studio() {
   const [selectedTheme, setSelectedTheme] = useState('전체');
   const [galleryImages, setGalleryImages] = useState<GalleryImage[]>([]);
   const [galleryLoading, setGalleryLoading] = useState(true);
+  const [galleryPage,setGalleryPage]=useState(1);
+  const [galleryUpdated,setGalleryUpdated]=useState('');
   const [imageSearch, setImageSearch] = useState('');
 
   // Selected images (2 to 5 images in custom storytelling order)
@@ -1207,10 +1246,10 @@ function Studio() {
   const fetchGallery = async () => {
     setGalleryLoading(true);
     try {
-      const data = await safeApiCall('/api/hub/gallery-images');
-      if (data.images && data.images.length > 0) {
-        setGalleryImages(data.images);
-      }
+      const data = await safeApiCall('/api/hub/gallery-images',{cache:'no-store'});
+      setGalleryImages(Array.isArray(data.images)?data.images:[]);
+      setGalleryPage(1);
+      setGalleryUpdated(data.updatedAt||new Date().toISOString());
     } catch (err:any) {
       showToast(err.message||'이미지 허브 조회 실패','error');
     } finally {
@@ -1248,14 +1287,8 @@ function Studio() {
   };
 
   // Filter gallery images by theme and search query
-  const filteredGallery = galleryImages.filter(img => {
-    const themeMatch = selectedTheme === '전체' || img.tags.includes(selectedTheme) || img.title.includes(selectedTheme) || img.destination.includes(selectedTheme);
-    const searchMatch = !imageSearch || 
-      img.title.toLowerCase().includes(imageSearch.toLowerCase()) ||
-      img.destination.toLowerCase().includes(imageSearch.toLowerCase()) ||
-      img.tags.some(t => t.toLowerCase().includes(imageSearch.toLowerCase()));
-    return themeMatch && searchMatch;
-  });
+  const filteredGallery=galleryImages.filter(img=>imageMatchesTheme(img,selectedTheme)&&imageMatchesSearch(img,imageSearch));
+  const pagedGallery=paginate(filteredGallery,galleryPage);
 
   // Automatically add 1 related photo and request recommendations
   const autoAddOneMoreAndRecommend = () => {
@@ -1282,7 +1315,7 @@ function Studio() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          theme: selectedTheme === '전체' ? '여행·라이프' : selectedTheme,
+          theme: selectedTheme === '전체' ? '여행·맛집' : selectedTheme,
           selectedImages: imagesToAnalyze.map((img, idx) => ({
             id: img.id,
             title: img.title,
@@ -1350,7 +1383,7 @@ function Studio() {
       const initData = await safeApiCall('/api/action/init-post', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ theme: selectedTheme === '전체' ? '여행·라이프' : selectedTheme })
+        body: JSON.stringify({ theme: selectedTheme === '전체' ? '여행·맛집' : selectedTheme })
       });
       const nextId = initData.id;
       if(!nextId)throw new Error('원고 ID가 발급되지 않았습니다.');
@@ -1364,7 +1397,7 @@ function Studio() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id: nextId,
-          theme: selectedTheme === '전체' ? '여행·라이프' : selectedTheme,
+          theme: selectedTheme === '전체' ? '여행·맛집' : selectedTheme,
           title: titleToUse,
           selectedImages: selectedImages.map((img, idx) => ({
             id: img.id,
@@ -1476,7 +1509,7 @@ function Studio() {
                   return (
                     <button
                       key={t}
-                      onClick={() => setSelectedTheme(t)}
+                      onClick={() => {setSelectedTheme(t);setGalleryPage(1);}}
                       className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition duration-200 cursor-pointer ${
                         isSelected
                           ? 'bg-indigo-600 text-white shadow-xs'
@@ -1496,12 +1529,13 @@ function Studio() {
                   type="text"
                   placeholder="사진 제목, 장소, 태그 검색..."
                   value={imageSearch}
-                  onChange={(e) => setImageSearch(e.target.value)}
+                  onChange={(e) => {setImageSearch(e.target.value);setGalleryPage(1);}}
                   className="w-full pl-9 pr-3.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
                 />
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500"><span>공개 이미지 {filteredGallery.length}개 · 최신 저장일순 {galleryUpdated&&' · 최근 갱신 '+new Date(galleryUpdated).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul'})}</span><button type="button" onClick={fetchGallery} disabled={galleryLoading} className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-3 py-2 font-bold text-slate-700 disabled:opacity-50"><RefreshCw className={'w-4 h-4 '+(galleryLoading?'animate-spin':'')}/> 최신 이미지 새로고침</button></div>
             {/* Gallery Grid */}
             {galleryLoading ? (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 py-8">
@@ -1517,13 +1551,14 @@ function Studio() {
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-                {filteredGallery.map(img => {
+                {pagedGallery.items.map(img => {
                   const selectedIndex = selectedImages.findIndex(i => i.id === img.id);
                   const isSelected = selectedIndex >= 0;
 
                   return (
                     <div
                       key={img.id}
+                      role="button" tabIndex={0} aria-pressed={isSelected} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggleSelectImage(img);}}}
                       onClick={() => toggleSelectImage(img)}
                       className={`group relative rounded-2xl overflow-hidden border transition-all duration-200 cursor-pointer flex flex-col bg-white ${
                         isSelected
@@ -1588,6 +1623,7 @@ function Studio() {
                 })}
               </div>
             )}
+            {!galleryLoading&&<GalleryPagination count={filteredGallery.length} page={pagedGallery.current} onChange={setGalleryPage}/>}
           </div>
         )}
 
@@ -1953,6 +1989,7 @@ function MyPosts() {
   const [editTitle, setEditTitle] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editContent, setEditContent] = useState<PostContent>({});
+  const [imagePickerSection,setImagePickerSection]=useState<number|null>(null);
   const [saving, setSaving] = useState(false);
 
   // Review states
@@ -2032,6 +2069,7 @@ function MyPosts() {
     setEditTitle(post.title);
     setEditDescription(post.description);
     setEditContent(JSON.parse(post.content));
+    setImagePickerSection(null);
     setActiveTab('edit');
   };
 
@@ -2320,13 +2358,14 @@ function MyPosts() {
         </div>
       )}
 
+      {activeTab==='edit'&&selectedPost&&imagePickerSection!==null&&<ImageHubPicker initialTheme={selectedPost.theme} currentId={editContent.sections?.[imagePickerSection]?.imageId} onClose={()=>setImagePickerSection(null)} onSelect={img=>{const index=imagePickerSection;setEditContent(prev=>({...prev,sections:(prev.sections||[]).map((s,i)=>i===index?{...s,imageId:img.id,caption:'자료 이미지 · ImageHub ('+img.title+')'}:s)}));setImagePickerSection(null);showToast('이미지를 선택했습니다. 수정 내용 저장을 눌러 반영하세요.','success');}}/>}
       {/* VIEW TAB: EDIT PANEL */}
       {activeTab === 'edit' && selectedPost && (
         <div className="bg-white rounded-3xl border border-slate-200 p-8 shadow-xs space-y-6">
           <div className="pb-4 border-b border-slate-100">
             <h2 className="font-black text-slate-900 text-base">
               글 세부 내용 직접 편집 (ID: #{selectedPost.id})
-            </h2>
+            </h2><p className="mt-2 text-xs text-slate-500">현재 본문 {articleLength(editContent).toLocaleString()}자 · 권장 약 1,500자</p>
           </div>
 
           <div className="space-y-4">
@@ -2403,18 +2442,11 @@ function MyPosts() {
 
                     <div className="space-y-3">
                       <div className="space-y-1">
-                        <label className="text-[10px] font-bold text-slate-500">매치 이미지 ID</label>
-                        <input
-                          type="text"
-                          value={section.imageId || ''}
-                          onChange={e => {
-                            const secs = [...(editContent.sections || [])];
-                            secs[sIdx].imageId = e.target.value;
-                            setEditContent({ ...editContent, sections: secs });
-                          }}
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono"
-                          placeholder="이미지 고유 ID"
-                        />
+                        <label className="text-[10px] font-bold text-slate-500">문단 이미지 · ImageHub</label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button type="button" onClick={()=>setImagePickerSection(sIdx)} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 text-white px-3.5 py-2.5 text-xs font-bold hover:bg-indigo-700"><ImageIcon className="w-4 h-4"/>{section.imageId?'이미지 다시 선택':'이미지 선택'}</button>
+                          {section.imageId&&<button type="button" onClick={()=>setEditContent(prev=>({...prev,sections:(prev.sections||[]).map((s,i)=>i===sIdx?{...s,imageId:undefined,caption:''}:s)}))} className="px-3 py-2.5 border rounded-xl text-xs font-semibold text-slate-600">이미지 제거</button>}
+                        </div>
                       </div>
 
                       <div className="space-y-1">
@@ -2437,7 +2469,8 @@ function MyPosts() {
                           <span className="text-[9px] block text-slate-400 font-bold mb-1">현재 적용 사진 미리보기</span>
                           <div className="h-28 rounded-lg overflow-hidden border bg-slate-100 max-w-[200px]">
                             <img 
-                              src={`/api/hub/${section.imageId}`} 
+                              key={section.imageId}
+                              src={`/api/hub/${encodeURIComponent(section.imageId)}`} 
                               alt="preview" 
                               className="w-full h-full object-cover"
                               onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}

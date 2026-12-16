@@ -6,6 +6,8 @@ import { GoogleGenAI, Type } from '@google/genai';
 import * as store from './server/store.js';
 import { mountSeo } from './server/seo.js';
 import { mountMovie } from './server/movie.js';
+import {getPublicImages,attachPublicCovers} from './server/gallery.js';
+import {canonicalTheme,postMatchesTheme,articleLength,imageMatchesTheme} from './src/lib/content.js';
 dotenv.config();
 const app=express();
 app.use(express.json({limit:'2mb'}));
@@ -184,10 +186,10 @@ const DEFAULT_GALLERY_IMAGES = [
 ];
 
 // Helper: Traverse all public images in Firestore
-async function getPublicImageCandidates(){return (await store.query('images',[['visibility','public']])).map(d=>({...d,_id:d._docId}));}
+async function getPublicImageCandidates(){return (await getPublicImages()).map(d=>({...d,_id:d.id}));}
 app.get('/api/hub/gallery-images',wrap(async(_req:any,res:any)=>{
- const images=await getPublicImageCandidates();
- res.json({images:images.map(img=>({id:img._id,title:img.title||'이미지',destination:img.destination||'',tags:img.tags||[],prompt:img.prompt||'',ratio:img.ratio||img.aspectRatio||'16:9',previewUrl:`/api/hub/${img._id}`}))});
+ const images=await getPublicImages();
+ res.set('Cache-Control','no-store').json({images,total:images.length,source:'ImageHub',updatedAt:new Date().toISOString()});
 }));
 app.post('/api/action/recommend-from-images', async (req, res) => {
   const { theme, selectedImages, userNotes } = req.body;
@@ -269,7 +271,7 @@ app.post('/api/action/recommend', async (req, res) => {
   } catch (err:any) { res.status(err.status||503).json({error:err.message}); }
 });
 
-app.post('/api/action/init-post',wrap(async(req:any,res:any)=>{const p=await store.createDraft(req.body.theme,req.user.uid,req.user.idToken);res.json({id:p.id,post:store.clientPost(p)});}));
+app.post('/api/action/init-post',wrap(async(req:any,res:any)=>{const p=await store.createDraft(canonicalTheme(req.body.theme)==='전체'?'여행·맛집':canonicalTheme(req.body.theme),req.user.uid,req.user.idToken);res.json({id:p.id,post:store.clientPost(p)});}));
 app.post('/api/action/generate-content', async (req: any, res) => {
   const { id, theme, title, selectedImages } = req.body;
   const { uid, idToken:token } = req.user;
@@ -286,7 +288,8 @@ app.post('/api/action/generate-content', async (req: any, res) => {
     // Fallback if client didn't supply selectedImages
     if (imagesToUse.length === 0) {
       const candidates = await getPublicImageCandidates();
-      const allCandidates = candidates.length > 0 ? candidates : DEFAULT_GALLERY_IMAGES;
+      const matching=candidates.filter(img=>imageMatchesTheme(img,theme));
+      const allCandidates = matching.length>0?matching:candidates.length > 0 ? candidates : DEFAULT_GALLERY_IMAGES;
       imagesToUse = allCandidates.slice(0, 3).map(img => ({
         id: img._id || img.id,
         title: img.title || '',
@@ -336,6 +339,7 @@ ${imagesSpec}
 2. 총 섹션 개수는 전달된 사진 개수(${imagesToUse.length}개)에 맞춰 ${imagesToUse.length}개의 섹션을 구성하십시오.
 3. 각 섹션마다 해당 사진의 소재, 장소, 작가 메모를 풍부하게 묘사하는 소제목(heading), 본문 문단(paragraphs), 캡션(caption)을 완성도 높은 존댓말 문체로 작성하십시오.
 4. 도입부(intro)와 마무리 요약(summary), 연관 해시태그(tags)도 감성적이고 유익하게 작성하십시오.
+5. 제목·설명·캡션·태그 제외, 도입문 + 모든 본문 문단 + 요약의 한국어 글자 수 합계(공백 포함)를 약 1,500자, 목표 1,300~1,700자로 작성하십시오. 사진 2~5장에 따라 문단 길이를 조정합니다. 섹션마다 2~4개 실질적인 문단으로 구성하고 반복·허위 사실로 분량을 채우지 마십시오. 엔터 뉴스라면 확인되지 않은 출연진·일정·사실을 지어내지 마십시오.
 
 출력은 반드시 지정된 JSON schema를 완벽하게 준수해야 합니다.`;
 
@@ -353,6 +357,10 @@ ${imagesSpec}
     } catch (aiErr:any) { throw store.err('AI 글 생성 실패: '+aiErr.message); }
     if(!postContent?.sections?.length)throw store.err('AI가 유효한 본문을 반환하지 않았습니다.');
 
+    if(articleLength(postContent)<1100||articleLength(postContent)>2100){
+      try{const expandedResponse=await ai.models.generateContent({model:GEMINI_MODEL,contents:prompt+'\n이전 원고:'+JSON.stringify(postContent)+'\n위 원고의 실제 글자 수는 '+articleLength(postContent)+'자입니다. 기존 사실과 이미지 순서, 구조를 그대로 보존하며 한국어 본문을 1,500자 내외로 조정하세요. 확인되지 않은 사실을 추가하지 마십시오.',config:{responseMimeType:'application/json',responseSchema:postSchema}});const expanded=JSON.parse(expandedResponse.text||'{}');if(Array.isArray(expanded.sections)&&expanded.sections.length&&Math.abs(articleLength(expanded)-1500)<Math.abs(articleLength(postContent)-1500))postContent=expanded;}catch{/* Keep the valid original if length adjustment fails. */}
+    }
+
     // Ensure valid image IDs are mapped in sequence
     const validIds = imagesToUse.map((img: any) => img.id);
     if (Array.isArray(postContent.sections)) {
@@ -368,7 +376,7 @@ ${imagesSpec}
     const updatedPost = {
       id: original.id,
       owner: uid,
-      theme,
+      theme:canonicalTheme(theme)==='전체'?'여행·맛집':canonicalTheme(theme),
       title: postContent.title || title,
       description: postContent.description || '',
       content: JSON.stringify(postContent),
@@ -493,11 +501,11 @@ app.post('/api/action/restore-revision',wrap(async(req:any,res:any)=>{
  res.json({success:true,version:saved.version});
 }));
 app.get('/api/action/my-posts',wrap(async(req:any,res:any)=>res.json({posts:(await store.ownPosts(req.user.uid,req.user.idToken)).map(store.clientPost)})));
-app.get('/api/hub/posts',wrap(async(req:any,res:any)=>{let posts=await store.publicPosts();if(req.query.theme&&req.query.theme!=='전체')posts=posts.filter(p=>p.theme===req.query.theme);res.json({posts:posts.map(store.clientPost)});}));
+app.get('/api/hub/posts',wrap(async(req:any,res:any)=>{let posts=await store.publicPosts();if(req.query.theme&&req.query.theme!=='전체')posts=posts.filter(p=>postMatchesTheme(p,String(req.query.theme)));posts=await attachPublicCovers(posts);res.json({posts:posts.map(store.clientPost)});}));
 app.get('/api/hub/posts/:id',wrap(async(req:any,res:any)=>{
  let p=(await store.publicPosts()).find(p=>String(p.id)===req.params.id);
  if(!p&&req.headers.authorization?.startsWith('Bearer ')){const identity=await store.identity(req.headers.authorization.slice(7));p=await store.ownPost(req.params.id,identity.uid,identity.idToken);}
- if(!p)throw store.err('공개 글을 찾을 수 없습니다.',404);res.json({post:store.clientPost(p)});
+ if(!p)throw store.err('공개 글을 찾을 수 없습니다.',404);if(store.isPublic(p))p=(await attachPublicCovers([p]))[0];res.json({post:store.clientPost(p)});
 }));
 app.get('/api/hub/:imageId',wrap(async(req:any,res:any)=>{
  const sample=DEFAULT_GALLERY_IMAGES.find(i=>i._id===req.params.imageId);if(sample)return res.redirect(sample.imageUrl);

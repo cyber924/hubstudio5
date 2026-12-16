@@ -9,7 +9,7 @@ export function fields(data:any):any {
 }
 export function decode(d:any):any {
  const value=(x:any):any=>x.mapValue?Object.fromEntries(Object.entries(x.mapValue.fields||{}).map(([k,v])=>[k,value(v)])):x.arrayValue?(x.arrayValue.values||[]).map(value):x.integerValue!==undefined?Number(x.integerValue):x.stringValue??x.timestampValue??x.booleanValue??x.doubleValue??null;
- return {...Object.fromEntries(Object.entries(d.fields||{}).map(([k,v])=>[k,value(v)])),_docId:d.name.split('/').pop(),_collection:d.name.split('/').at(-2),_time:d.updateTime};
+ return {...Object.fromEntries(Object.entries(d.fields||{}).map(([k,v])=>[k,value(v)])),_docId:d.name.split('/').pop(),_collection:d.name.split('/').at(-2),_time:d.updateTime,_createdAt:d.createTime};
 }
 export async function request(path:string,init:any={},token?:string){
  const r=await fetch(`${BASE}${path}${path.includes('?')?'&':'?'}key=${apiKey}`,{signal:AbortSignal.timeout(20000),...init,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})}});
@@ -17,11 +17,12 @@ export async function request(path:string,init:any={},token?:string){
  if(!r.ok)throw err(body?.error?.message||`Firebase 요청 실패 (${r.status})`,r.status===403?403:r.status===404?404:r.status===409||r.status===412?409:503);
  return body;
 }
-export async function query(collection:string,filters:[string,string][],token?:string){
+export async function query(collection:string,filters:[string,string][],token?:string,projection?:string[]){
  const items:any[]=[];let after:string|undefined;
  do{
   const parts=filters.map(([field,v])=>({fieldFilter:{field:{fieldPath:field},op:'EQUAL',value:{stringValue:v}}}));
   const q:any={from:[{collectionId:collection}],where:parts.length===1?parts[0]:{compositeFilter:{op:'AND',filters:parts}},orderBy:[{field:{fieldPath:'__name__'},direction:'ASCENDING'}],limit:100};
+  if(projection?.length)q.select={fields:projection.map(fieldPath=>({fieldPath}))};
   if(after)q.startAt={values:[{referenceValue:after}],before:false};
   const rows=await request(':runQuery',{method:'POST',body:JSON.stringify({structuredQuery:q})},token);
   const docs=rows.filter((r:any)=>r.document).map((r:any)=>r.document);items.push(...docs.map(decode));after=docs.length===100?docs.at(-1).name:undefined;

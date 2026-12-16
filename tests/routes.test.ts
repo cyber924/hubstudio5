@@ -38,7 +38,7 @@ globalThis.fetch=async(input:any,options:any={})=>{
 };
 function exchange(path:string,method='GET',body?:any,token?:string):Promise<Response>{
  return new Promise((resolve,reject)=>{
-  const req=new IncomingMessage(new Socket());req.url='/api/index?__route='+encodeURIComponent(path);req.method=method;req.headers={host:'localhost',...(token?{authorization:'Bearer '+token}:{}),...(body?{'content-type':'application/json','content-length':String(Buffer.byteLength(JSON.stringify(body)))}:{})};
+  const req=new IncomingMessage(new Socket());const [pathname,query]=path.split('?');req.url='/api/index?__route='+encodeURIComponent(pathname)+(query?'&'+query:'');req.method=method;req.headers={host:'localhost',...(token?{authorization:'Bearer '+token}:{}),...(body?{'content-type':'application/json','content-length':String(Buffer.byteLength(JSON.stringify(body)))}:{})};
   const res=new ServerResponse(req),chunks:Buffer[]=[];
   res.write=((chunk:any)=>{chunks.push(Buffer.from(chunk));return true;}) as any;
   res.end=((chunk:any)=>{if(chunk)chunks.push(Buffer.from(chunk));const headers=new Headers();for(const [k,v]of Object.entries(res.getHeaders()))headers.set(k,String(v));resolve(new Response(Buffer.concat(chunks),{status:res.statusCode,headers}));return res;})as any;
@@ -109,4 +109,18 @@ test('Milo routes require the verified administrator account and English cache i
  assert.equal((await exchange('/api/action/milo/run','POST',{},'valid-a')).status,403);
  assert.equal((await exchange('/api/action/translate','POST',{id},'valid-a')).status,403);
  assert.equal((await exchange('/api/hub/posts/'+id+'/english')).status,404);
+});
+
+test('public gallery returns fresh lightweight metadata, newest first and excludes private images',async()=>{
+ for(let i=0;i<23;i++){const name='projects/'+projectId+'/databases/(default)/documents/images/id_'+String(i).padStart(2,'0');records.set(name,{name,fields:fields({title:i===22?'영화':i===21?'드라마':'여행 '+i,visibility:'public',createdAt:new Date(Date.parse('2026-12-01T00:00:00Z')+i*86400000).toISOString(),tags:i>=21?['제품']:['여행']})});}
+ const privateName='projects/'+projectId+'/databases/(default)/documents/images/private';records.set(privateName,{name:privateName,fields:fields({title:'비공개',visibility:'private',createdAt:'2026-12-31T00:00:00Z'})});
+ const response=await exchange('/api/hub/gallery-images');assert.equal(response.status,200);assert.match(response.headers.get('cache-control')||'',/no-store/);
+ const gallery=await response.json();assert.equal(gallery.total,23);assert.equal(gallery.images[0].title,'영화');assert.equal(gallery.images[1].title,'드라마');assert.equal(gallery.images.some((x:any)=>x.id==='private'),false);
+});
+test('legacy public articles remain in travel/food and existing movie articles get a non-destructive fallback',async()=>{
+ const mk=(postId:number,theme:string,title:string,tags:string[])=>{const name='projects/'+projectId+'/databases/(default)/documents/publishedContents/hub5_'+postId;records.set(name,{name,updateTime:stamp(),fields:fields({ownerId:'owner-a',sourceSite:'hub5',visibility:'public',status:'published',postId,theme,title,description:'테스트 설명',createdAt:'2026-11-01T00:00:00Z',updatedAt:'2026-11-01T00:00:00Z',publishedAt:'2026-11-01T00:00:00Z',revision:1,contentJson:JSON.stringify({intro:'본문',sections:[{heading:'제목',paragraphs:['문단']}],tags})})});};
+ mk(987654,'여행·라이프','기존 여행 글',['여행']);mk(987655,'엔터','영화 소식',['영화']);
+ const old=await (await exchange('/api/hub/posts?theme='+encodeURIComponent('여행·맛집'))).json();assert.ok(old.posts.some((x:any)=>x.id===987654));
+ const ent=await (await exchange('/api/hub/posts/987655')).json();assert.equal(ent.post.coverImageId,'id_22');assert.match(ent.post.coverImageCaption,/자료 이미지/);
+ assert.equal(JSON.parse(ent.post.content).sections[0].imageId,undefined);
 });

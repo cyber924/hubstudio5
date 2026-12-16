@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import * as store from './store.js';
+import {attachPublicCovers} from './gallery.js';
 export const SITE='https://moviedown.store';
 export const escape=(x:any)=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 export function detailBody(p:any){
@@ -11,7 +12,7 @@ export function render(template:string,path:string,posts:any[],detail?:any,missi
  const description=detail?.description||'최신 한국 드라마, 영화, 예능 소식과 작품 이야기, 라이프스타일을 만나는 글로벌 엔터테인먼트 웹진 moviedown.';
  const canonical=SITE+path;
  const body=missing?'<h1>글을 찾을 수 없습니다</h1><a href="/">웹진으로 이동</a>':detail?detailBody(detail):`<header><h1>${escape(title)}</h1><p>${escape(description)}</p></header><ul>${posts.map(p=>`<li><a href="/blog/${encodeURIComponent(p.id)}">${escape(p.title)}</a><p>${escape(p.description)}</p></li>`).join('')}</ul>`;
- const coverId=detail?JSON.parse(detail.content).sections?.find((s:any)=>typeof s?.imageId==='string'&&s.imageId)?.imageId:undefined;
+ const coverId=detail?JSON.parse(detail.content).sections?.find((s:any)=>typeof s?.imageId==='string'&&s.imageId)?.imageId||detail.coverImageId:undefined;
  const shareImage=coverId?SITE+'/api/hub/'+encodeURIComponent(coverId):SITE+'/moviedown-og.png';
  const schema=detail?{'@context':'https://schema.org','@type':'BlogPosting',headline:detail.title,description:detail.description,datePublished:detail.published,dateModified:detail.updated,mainEntityOfPage:{'@type':'WebPage','@id':canonical},inLanguage:'ko-KR',publisher:{'@type':'Organization',name:'moviedown',url:SITE},author:{'@type':'Organization',name:'moviedown'},image:[shareImage]}:{'@context':'https://schema.org','@type':'CollectionPage',name:title,url:canonical,inLanguage:'ko-KR',isPartOf:{'@type':'WebSite',name:'moviedown',url:SITE}};
  let html=template.replace(/<title>[\s\S]*?<\/title>/g,'').replace(/<meta[^>]*(?:name="(?:description|robots|twitter:[^"]+)"|property="og:[^"]+")[^>]*>/g,'').replace(/<link[^>]*rel="canonical"[^>]*>/g,'').replace(/<script[^>]*type="application\/ld\+json"[^>]*>[\s\S]*?<\/script>/g,'');
@@ -26,7 +27,8 @@ export function mountSeo(app:any){
   res.set('Cache-Control','public, max-age=0, s-maxage=60, stale-while-revalidate=120').type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((url,i)=>`<url><loc>${escape(url)}</loc>${i>0?`<lastmod>${escape(posts[i-1].updated||posts[i-1].published)}</lastmod>`:''}</url>`).join('')}</urlset>`);
  }));
  const page=wrap(async(req:any,res:any)=>{
-  const posts=await store.publicPosts();const detail=req.params.id?posts.find(p=>String(p.id)===req.params.id):undefined;
+  const posts=await store.publicPosts();let detail=req.params.id?posts.find(p=>String(p.id)===req.params.id):undefined;
+  if(detail)detail=(await attachPublicCovers([detail]))[0];
   const missing=!!req.params.id&&!detail;
   const template=fs.readFileSync(fs.existsSync('dist/index.html')?'dist/index.html':'index.html','utf8');
   res.set('Cache-Control',missing?'no-cache':'public, max-age=0, s-maxage=30, stale-while-revalidate=60').status(missing?404:200).type('html').send(render(template,req.path,posts,detail,missing));
