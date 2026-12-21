@@ -41,7 +41,7 @@ import {
 
 import MiloAdSlot from './MovieAd';
 import MovieAgentPanel from './MovieAgentPanel';
-import {canonicalTheme,imageMatchesTheme,imageMatchesSearch,paginate,articleLength,PAGE_SIZE} from './lib/content';
+import {canonicalTheme,imageMatchesTheme,imageMatchesSearch,paginate,articleLength,PAGE_SIZE,ARCHIVE_THEMES,archiveTheme,archivePage,archivePath,ARCHIVE_PAGE_SIZE} from './lib/content';
 import {auth,authFetch} from './lib/firebase';
 import {onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut} from 'firebase/auth';
 
@@ -672,7 +672,7 @@ function AppLayout() {
       {/* Header */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-50 shadow-xs">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-2.5">
+          <Link reloadDocument to="/" className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-rose-700 via-rose-600 to-red-500 flex items-center justify-center text-white font-extrabold shadow-sm">
               <Film className="w-5 h-5" />
             </div>
@@ -683,7 +683,7 @@ function AppLayout() {
           </Link>
 
           <nav className="hidden md:flex items-center gap-8 text-sm font-medium">
-            <Link to="/" className="text-slate-600 hover:text-indigo-600 transition">웹진</Link>
+            <Link reloadDocument to="/" className="text-slate-600 hover:text-indigo-600 transition">웹진</Link>
             {user && (
               <>
                 <Link to="/studio" className="text-slate-600 hover:text-indigo-600 transition flex items-center gap-1.5">
@@ -750,7 +750,7 @@ function AppLayout() {
             <span className="text-white font-bold text-sm tracking-wide">moviedown</span>
           </div>
           <div className="flex flex-wrap justify-center gap-8 text-xs font-medium">
-            <Link to="/" className="hover:text-white transition">웹진</Link>
+            <Link reloadDocument to="/" className="hover:text-white transition">웹진</Link>
             <a href="/robots.txt" className="hover:text-white transition">robots.txt</a>
             <a href="/sitemap.xml" className="hover:text-white transition">sitemap.xml</a>
           </div>
@@ -767,13 +767,15 @@ function AppLayout() {
 function WebzineHome() {
   const {showToast}=useToast();
   const [posts, setPosts] = useState<BlogPost[]>([]);
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const activeTheme = searchParams.get('theme') || '';
+  const activeTheme = archiveTheme(searchParams.get('theme')) || '';
+  const requestedPage = archivePage(searchParams.get('page'));
+  const currentPage = requestedPage || 1;
 
-  const themes = ['전체', '엔터', '여행·맛집', '카페', '생활', '제품', '파크골프'];
+  const themes = ARCHIVE_THEMES;
 
   useEffect(() => {
     setLoading(true);
@@ -797,6 +799,9 @@ function WebzineHome() {
     return titleMatch || descMatch;
   });
 
+  const totalPages=Math.max(1,Math.ceil(filteredPosts.length/ARCHIVE_PAGE_SIZE));
+  const displayedPosts=searchQuery.trim()?filteredPosts:filteredPosts.slice((currentPage-1)*ARCHIVE_PAGE_SIZE,currentPage*ARCHIVE_PAGE_SIZE);
+  const invalidPage=!requestedPage||!archiveTheme(searchParams.get('theme'))||(!searchQuery.trim()&&currentPage>totalPages);
   return (
     <div className="max-w-6xl mx-auto px-4 py-10">
       {/* Hero */}
@@ -822,16 +827,10 @@ function WebzineHome() {
           {themes.map(t => {
             const isSelected = activeTheme === t || (t === '전체' && !activeTheme);
             return (
-              <button
+              <a
                 key={t}
-                onClick={() => {
-                  if (t === '전체') {
-                    searchParams.delete('theme');
-                  } else {
-                    searchParams.set('theme', t);
-                  }
-                  setSearchParams(searchParams);
-                }}
+                href={archivePath(t)}
+                aria-current={isSelected?'page':undefined}
                 className={`px-4 py-2 rounded-xl text-xs font-bold transition duration-200 ${
                   isSelected
                     ? 'bg-rose-700 text-white shadow-md shadow-rose-100'
@@ -839,7 +838,7 @@ function WebzineHome() {
                 }`}
               >
                 {t}
-              </button>
+              </a>
             );
           })}
         </div>
@@ -871,7 +870,7 @@ function WebzineHome() {
             </div>
           ))}
         </div>
-      ) : filteredPosts.length === 0 ? (
+      ) : invalidPage || displayedPosts.length === 0 ? (
         <div className="text-center py-20 bg-white rounded-2xl border border-slate-200 p-8">
           <AlertCircle className="w-10 h-10 text-slate-300 mx-auto mb-3" />
           <h3 className="text-slate-800 font-bold text-base">발행된 글이 존재하지 않습니다.</h3>
@@ -879,7 +878,7 @@ function WebzineHome() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredPosts.map(post => {
+          {displayedPosts.map(post => {
             const bodyObj = JSON.parse(post.content || '{}') as PostContent;
             // Get cover image if exists
             const coverImageId = bodyObj.sections?.find(s => s.imageId)?.imageId || post.coverImageId;
@@ -915,7 +914,7 @@ function WebzineHome() {
                   <div className="space-y-2.5">
                     <span className="text-[10px] font-semibold text-rose-700">{post.theme==='엔터' ? bodyObj.tags?.[0] || '엔터' : canonicalTheme(post.theme)}</span>
                     <h2 className="text-base font-bold text-slate-900 leading-snug line-clamp-2 hover:text-indigo-600">
-                      <Link to={`/blog/${post.id}`}>{post.title}</Link>
+                      <Link reloadDocument to={`/blog/${post.id}`}>{post.title}</Link>
                     </h2>
                     <p className="text-xs text-slate-500 line-clamp-3 leading-relaxed">
                       {post.description || bodyObj.description}
@@ -926,7 +925,7 @@ function WebzineHome() {
                     <span className="text-[10px] text-slate-400 font-medium">
                       {new Date(post.published || post.created).toLocaleDateString()}
                     </span>
-                    <Link 
+                    <Link reloadDocument
                       to={`/blog/${post.id}`} 
                       className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-700 hover:underline"
                     >
@@ -939,6 +938,11 @@ function WebzineHome() {
           })}
         </div>
       )}
+      {!loading&&!invalidPage&&!searchQuery.trim()&&totalPages>1&&<nav aria-label="페이지" className="flex justify-center items-center gap-5 mt-8 text-sm">
+        {currentPage>1&&<a href={archivePath(activeTheme||'전체',currentPage-1)} className="font-bold text-rose-700">이전</a>}
+        <span>{currentPage} / {totalPages}</span>
+        {currentPage<totalPages&&<a href={archivePath(activeTheme||'전체',currentPage+1)} className="font-bold text-rose-700">다음</a>}
+      </nav>}
     </div>
   );
 }
@@ -989,8 +993,8 @@ function MovieAgent(){
   <section className="bg-white p-5 md:p-6 border rounded-2xl space-y-4">
    <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-bold flex items-center gap-2"><Clock className="w-4 h-4 text-rose-700"/> 일일 자율 운영</h2><p className="text-xs text-slate-500 mt-1">오전 8시 이후 접속 시 누락 건만 발행 · 하루 최대 5건</p></div><div className="flex flex-wrap gap-2"><button onClick={()=>{const next=!enabled;localStorage.setItem('movie-auto-enabled',String(next));setEnabled(next);window.dispatchEvent(new Event('movie-auto-setting'));}} className="rounded-xl px-4 py-2 border text-sm font-bold">{enabled?'자동 발행 중지':'자동 발행 시작'}</button><button disabled={busy} onClick={publish} className="rounded-xl px-4 py-2 bg-[#231522] text-white text-sm font-bold disabled:opacity-50 flex items-center gap-2"><Sparkles className="w-4 h-4"/>{busy?'출처 확인 및 발행 중…':'오늘 5건 발행'}</button></div></div>
    {error&&<p role="alert" className="text-sm bg-rose-50 text-rose-800 rounded-lg p-3">{error}</p>}
-   <div className="border-t pt-4"><h3 className="text-sm font-bold mb-2">오늘 발행된 기사</h3>{status?.posts?.length?status.posts.map((p:any)=><Link key={p.id} to={'/blog/'+p.id} className="flex items-center justify-between gap-3 py-3 border-b text-sm hover:text-rose-700">{p.title}<ChevronRight className="w-4 h-4 shrink-0"/></Link>):<p className="text-sm text-slate-500">오늘 발행된 엔터 기사가 없습니다.</p>}</div>
-   <div className="flex flex-wrap gap-3 text-sm"><Link to="/my" className="text-rose-700 font-semibold">콘텐츠 수정 · 미발행 관리 →</Link><Link to="/studio" className="text-rose-700 font-semibold">수동 글 작성 →</Link><Link to="/?theme=엔터" className="text-rose-700 font-semibold">공개 웹진 →</Link></div>
+   <div className="border-t pt-4"><h3 className="text-sm font-bold mb-2">오늘 발행된 기사</h3>{status?.posts?.length?status.posts.map((p:any)=><Link reloadDocument key={p.id} to={'/blog/'+p.id} className="flex items-center justify-between gap-3 py-3 border-b text-sm hover:text-rose-700">{p.title}<ChevronRight className="w-4 h-4 shrink-0"/></Link>):<p className="text-sm text-slate-500">오늘 발행된 엔터 기사가 없습니다.</p>}</div>
+   <div className="flex flex-wrap gap-3 text-sm"><Link to="/my" className="text-rose-700 font-semibold">콘텐츠 수정 · 미발행 관리 →</Link><Link to="/studio" className="text-rose-700 font-semibold">수동 글 작성 →</Link><Link reloadDocument to="/?theme=엔터" className="text-rose-700 font-semibold">공개 웹진 →</Link></div>
   </section>
   <MovieAgentPanel api={safeApiCall} onChanged={()=>window.dispatchEvent(new Event('movie-published'))}/>
  </div>;
@@ -1018,13 +1022,13 @@ function MovieDetail({id}:{id:string}){
   finally{if(active.current)setTranslating(false);}
  };
  if(loading)return <div className="max-w-5xl mx-auto px-4 py-12 animate-pulse space-y-4"><div className="h-56 bg-slate-200 rounded-2xl"/><div className="h-20 bg-slate-100 rounded-2xl"/></div>;
- if(!post||error)return <div className="max-w-xl mx-auto px-4 py-20 text-center"><AlertCircle className="w-10 h-10 text-rose-500 mx-auto mb-4"/><h1 className="font-bold text-xl">글 조회 실패</h1><p className="text-sm text-slate-500 mt-2">{error}</p><Link to="/" className="inline-flex mt-5 text-rose-700">웹진으로 돌아가기</Link></div>;
+ if(!post||error)return <div className="max-w-xl mx-auto px-4 py-20 text-center"><AlertCircle className="w-10 h-10 text-rose-500 mx-auto mb-4"/><h1 className="font-bold text-xl">글 조회 실패</h1><p className="text-sm text-slate-500 mt-2">{error}</p><Link reloadDocument to="/" className="inline-flex mt-5 text-rose-700">웹진으로 돌아가기</Link></div>;
  const kr:PostContent=JSON.parse(post.content||'{}'),en=lang==='en'?english:null,body=en||kr,owner=user?.uid===post.owner,cover=kr.sections?.find(s=>s.imageId)?.imageId||post.coverImageId,coverCaption=post.coverImageCaption||kr.sections?.find(s=>s.imageId)?.caption||'';
  const title=en?.title||post.title,description=en?.description||post.description;
  const label=lang==='en'?'Entertainment':'엔터테인먼트';
  return <div className="bg-[#f7f6f8] min-h-screen" lang={lang}>
   <div className="max-w-6xl mx-auto px-4 pt-5 pb-3 flex items-center justify-between gap-2">
-   <Link to="/" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600"><ArrowLeft className="w-4 h-4"/>{lang==='en'?'All stories':'전체 기사'}</Link>
+   <Link reloadDocument to="/" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600"><ArrowLeft className="w-4 h-4"/>{lang==='en'?'All stories':'전체 기사'}</Link>
    <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl text-xs font-bold"><Globe className="w-4 h-4 ml-2 text-slate-500"/><button aria-pressed={lang==='ko'} onClick={()=>{setLang('ko');setTranslationError('');}} className={'px-3 py-2 rounded-lg '+(lang==='ko'?'bg-[#231522] text-white':'text-slate-600')}>한국어</button><button aria-pressed={lang==='en'} disabled={translating} onClick={chooseEnglish} className={'px-3 py-2 rounded-lg '+(lang==='en'?'bg-[#231522] text-white':'text-slate-600')}>{translating?'Translating…':'English'}</button></div>
   </div>
   {translationError&&<p role="status" className="max-w-6xl mx-auto px-5 pb-3 text-sm text-rose-800">{translationError}</p>}
@@ -1044,7 +1048,7 @@ function MovieDetail({id}:{id:string}){
     <div className="mt-6 flex flex-wrap gap-2">{body.tags?.map((tag,i)=><span key={i} className="text-xs bg-slate-100 text-slate-600 rounded-full px-3 py-1">#{tag.replace(/^#/,'')}</span>)}</div>
     {owner&&<button onClick={()=>setShowExportModal(true)} className="mt-6 inline-flex gap-2 items-center text-sm font-bold text-emerald-700"><Copy className="w-4 h-4"/> 블로그 서식 내보내기</button>}
    </article>
-   <aside className="min-w-0 order-first lg:order-none"><div className="lg:sticky lg:top-24 space-y-4"><div className="bg-white border border-slate-200 rounded-2xl p-5"><h2 className="font-bold text-sm mb-4">{lang==='en'?'In this story':'이 기사에서'}</h2><nav className="flex flex-col gap-3">{body.sections?.map((s,i)=><a key={i} href={'#section-'+i} className="flex items-start gap-2 text-xs leading-relaxed text-slate-600 hover:text-rose-700"><span className="text-rose-700 font-bold">{String(i+1).padStart(2,'0')}</span>{s.heading}</a>)}</nav><Link to="/?theme=엔터" className="mt-6 inline-flex text-xs font-bold text-rose-800">{lang==='en'?'More entertainment':'엔터 뉴스 더 보기'} <ChevronRight className="w-4 h-4"/></Link></div>{post.status==='published'&&<MiloAdSlot slot="jSqPPFOXz8ZB2iiSSi3m" contentId={String(post.id)} placement="sidebar"/>}</div></aside>
+   <aside className="min-w-0 order-first lg:order-none"><div className="lg:sticky lg:top-24 space-y-4"><div className="bg-white border border-slate-200 rounded-2xl p-5"><h2 className="font-bold text-sm mb-4">{lang==='en'?'In this story':'이 기사에서'}</h2><nav className="flex flex-col gap-3">{body.sections?.map((s,i)=><a key={i} href={'#section-'+i} className="flex items-start gap-2 text-xs leading-relaxed text-slate-600 hover:text-rose-700"><span className="text-rose-700 font-bold">{String(i+1).padStart(2,'0')}</span>{s.heading}</a>)}</nav><Link reloadDocument to={archivePath(archiveTheme(post.theme)||'전체')} className="mt-6 inline-flex text-xs font-bold text-rose-800">{lang==='en'?'More stories':post.theme+' 더 보기'} <ChevronRight className="w-4 h-4"/></Link></div>{post.status==='published'&&<MiloAdSlot slot="jSqPPFOXz8ZB2iiSSi3m" contentId={String(post.id)} placement="sidebar"/>}</div></aside>
   </div>
   <BlogExportModal post={post} isOpen={showExportModal} onClose={()=>setShowExportModal(false)}/>
  </div>;
@@ -2676,3 +2680,4 @@ export default function App() {
     </AuthProvider>
   );
 }
+

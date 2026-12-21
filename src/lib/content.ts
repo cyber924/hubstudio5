@@ -44,3 +44,30 @@ export function pickEntertainmentImage(images:ImageMetadata[],category:string){
  // don't present an unrelated drama or movie illustration as a variety-show still.
  return images.find(i=>/엔터테인먼트|엔터|entertainment|방송|공연|시상식/.test(i.title));
 }
+
+
+// Public archive URLs are shared between the server and the React navigation.
+export const ARCHIVE_THEMES = ['전체','엔터','여행·맛집','카페','생활','제품','파크골프'] as const;
+export const ARCHIVE_PAGE_SIZE = 20;
+export function archiveTheme(value:unknown):string|null {
+ if(value!=null&&typeof value!=='string')return null;
+ const theme=canonicalTheme(value);
+ return ARCHIVE_THEMES.some(t=>t===theme)?theme:null;
+}
+export function archivePage(value:unknown):number|null {
+ if(value===undefined||value===null||value==='')return 1;
+ if(typeof value!=='string'||!/^\d+$/.test(value))return null;
+ const n=Number(value);
+ return Number.isSafeInteger(n)&&n>0?n:null;
+}
+export function archivePath(theme='전체',page=1):string {
+ const params=new URLSearchParams();
+ if(theme!=='전체')params.set('theme',theme);
+ if(page>1)params.set('page',String(page));
+ return '/'+(params.size?'?'+params.toString():'');
+}
+export function archiveSlice<T extends {theme?:string}>(posts:T[],theme:string,page:number){
+ const filtered=posts.filter(p=>postMatchesTheme(p,theme));
+ const totalPages=Math.max(1,Math.ceil(filtered.length/ARCHIVE_PAGE_SIZE));
+ return {total:filtered.length,totalPages,items:filtered.slice((page-1)*ARCHIVE_PAGE_SIZE,page*ARCHIVE_PAGE_SIZE),valid:page<=totalPages};
+}

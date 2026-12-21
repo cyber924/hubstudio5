@@ -5,7 +5,7 @@ import {Socket} from 'node:net';
 import {fields,decode,projectId} from '../server/store.js';
 process.env.VERCEL='1';process.env.NODE_ENV='test';process.env.GEMINI_API_KEY='test-key';
 const {default:handler}=await import('../server/handler.js');
-const records=new Map<string,any>();let version=0;let denied=false;let aiFailed=false;let aiCalls=0;
+const records=new Map<string,any>();let version=0;let denied=false;let readFailed=false;let aiFailed=false;let aiCalls=0;
 const body={title:'실제 생성 <script>alert(1)</script>',description:'고유 설명',intro:'실제 본문 소개',sections:[{heading:'소제목',paragraphs:['실제 본문 문단'],imageId:'image-real',caption:'실제 사진'}],summary:'마무리',tags:['여행']};
 const stamp=()=>new Date(Date.parse('2026-10-01T00:00:00Z')+(++version)*1000).toISOString();
 globalThis.fetch=async(input:any,options:any={})=>{
@@ -17,6 +17,7 @@ globalThis.fetch=async(input:any,options:any={})=>{
   return Response.json({candidates:[{content:{parts:[{text:JSON.stringify(result)}],role:'model'},finishReason:'STOP'}]});
  }
  if(url.includes(':runQuery')){
+  if(readFailed)return Response.json({error:{message:'unavailable'}},{status:503});
   const q=payload.structuredQuery,c=q.from[0].collectionId;
   const filters=q.where.compositeFilter?.filters||[q.where];
   const rows=[...records.values()].filter(d=>d.name.split('/').at(-2)===c&&filters.every((f:any)=>{const data=decode(d);return data[f.fieldFilter.field.fieldPath]===f.fieldFilter.value.stringValue;}));
@@ -123,4 +124,47 @@ test('legacy public articles remain in travel/food and existing movie articles g
  const old=await (await exchange('/api/hub/posts?theme='+encodeURIComponent('여행·맛집'))).json();assert.ok(old.posts.some((x:any)=>x.id===987654));
  const ent=await (await exchange('/api/hub/posts/987655')).json();assert.equal(ent.post.coverImageId,'id_22');assert.match(ent.post.coverImageCaption,/자료 이미지/);
  assert.equal(JSON.parse(ent.post.content).sections[0].imageId,undefined);
+});
+
+
+test('archive category and pagination are real crawlable pages with self canonicals and XML-safe URLs',async()=>{
+ for(let i=0;i<21;i++){
+  const postId=950000+i,name='projects/'+projectId+'/databases/(default)/documents/publishedContents/hub5_'+postId;
+  records.set(name,{name,updateTime:stamp(),fields:fields({ownerId:'owner-a',sourceSite:'hub5',visibility:'public',status:'published',postId,theme:'카페',title:'카페 기사 '+i,description:'카페 설명',publishedAt:new Date(Date.parse('2026-10-21T00:00:00Z')+i*1000).toISOString(),updatedAt:'invalid-date',contentJson:JSON.stringify({intro:'본문',sections:[]})})});
+ }
+ const theme=encodeURIComponent('카페'),first='/?theme='+theme,second=first+'&page=2';
+ const one=await exchange(first),firstHtml=await one.text();
+ assert.equal(one.status,200);
+ assert.ok(firstHtml.includes('href="/blog/950020"'));
+ assert.ok(!firstHtml.includes('href="/blog/950000"'));
+ assert.ok(!firstHtml.includes('href="/blog/987655"'));
+ assert.ok(firstHtml.includes('href="'+first+'&amp;page=2"'));
+ const two=await exchange(second),secondHtml=await two.text();
+ assert.equal(two.status,200);
+ assert.ok(secondHtml.includes('href="/blog/950000"'));
+ assert.ok(!secondHtml.includes('href="/blog/950020"'));
+ assert.ok(secondHtml.includes('rel="canonical" href="https://moviedown.store'+first+'&amp;page=2"'));
+ assert.equal((await exchange(first+'&page=3')).status,404);
+ assert.equal((await exchange('/?page=0')).status,404);
+ assert.equal((await exchange('/?theme=unknown')).status,404);
+ const empty=await exchange('/?theme='+encodeURIComponent('파크골프'));
+ assert.equal(empty.status,200);assert.match(await empty.text(),/noindex,follow/);
+ const sitemap=await exchange('/sitemap.xml'),xml=await sitemap.text();
+ assert.equal(sitemap.status,200);
+ assert.match(xml,/application|urlset/);
+ assert.ok(xml.includes('https://moviedown.store'+first+'&amp;page=2'));
+ assert.ok(!xml.includes('invalid-date'));
+ assert.ok(!xml.includes('&page='));
+ assert.ok(!xml.includes(encodeURIComponent('파크골프')));
+ assert.ok(!xml.includes('/blog/nonexistent'));
+});
+test('public database outage is retryable, not a false missing article or truncated sitemap',async()=>{
+ readFailed=true;
+ try{
+  for(const path of ['/','/blog/987655','/sitemap.xml']){
+   const result=await exchange(path);assert.equal(result.status,503);
+   assert.equal(result.headers.get('retry-after'),'120');
+   assert.equal(result.headers.get('cache-control'),'no-store');
+  }
+ }finally{readFailed=false;}
 });
