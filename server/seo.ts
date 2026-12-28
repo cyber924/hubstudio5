@@ -31,6 +31,7 @@ export function render(template:string,path:string,posts:any[],detail?:any,missi
 export function sitemapXml(posts:any[]){
  const urls=new Map<string,string>();
  urls.set(SITE+'/','');
+ urls.set(SITE+'/about','');
  for(const theme of ARCHIVE_THEMES){
   const list=archiveSlice(posts,theme,1);
   if(!list.total)continue;
@@ -50,6 +51,18 @@ export function mountSeo(app:any){
   }
  };
  app.get('/robots.txt',(_req:any,res:any)=>res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /api/action/\nSitemap: ${SITE}/sitemap.xml\n`));
+ app.get('/llms.txt',wrap(async(_req:any,res:any)=>{
+  const posts=(await store.publicPosts()).slice(0,6);
+  const clean=(s:any)=>String(s||'').replace(/[\r\n\[\]]/g,' ').replace(/\s+/g,' ').trim();
+  const lines=['# moviedown','','> 드라마, 영화, 예능과 라이프스타일 이야기를 소개하는 공개 웹진입니다.','','## 주요 페이지','- [서비스 소개]('+SITE+'/about)','- [공개 웹진]('+SITE+'/)', '- [사이트맵]('+SITE+'/sitemap.xml)','','## 최근 공개 기사',...posts.map(p=>'- ['+clean(p.title)+']('+SITE+articlePath(p.id)+')')];
+  res.set('Cache-Control','public, max-age=0, s-maxage=60, stale-while-revalidate=120').type('text/plain').send(lines.join('\n')+'\n');
+ }));
+ app.get('/about',wrap(async(_req:any,res:any)=>{
+  const posts=(await store.publicPosts()).slice(0,6);
+  const latest=posts.length?'<ul>'+posts.map(p=>'<li><a href="'+escape(articlePath(p.id))+'">'+escape(p.title)+'</a></li>').join('')+'</ul>':'<p>공개된 기사가 없습니다.</p>';
+  const html='<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>서비스 소개 | moviedown</title><meta name="description" content="드라마, 영화, 예능과 라이프스타일 이야기를 전하는 moviedown을 소개합니다."><link rel="canonical" href="'+SITE+'/about"><style>body{margin:0;background:#f7f8fc;color:#172033;font-family:system-ui,sans-serif;line-height:1.8}main{max-width:900px;margin:auto;padding:56px 24px}a{color:#4f46a5}h1{font-size:clamp(2rem,6vw,3rem)}li{margin:12px 0}.card{background:white;padding:28px;border-radius:18px;margin:24px 0}</style></head><body><main><nav><a href="/">moviedown 웹진</a></nav><h1>moviedown 소개</h1><p>moviedown은 한국 드라마, 영화, 예능 소식과 작품 이야기, 라이프스타일 콘텐츠를 소개하는 공개 웹진입니다.</p><section class="card"><h2>서비스 이용하기</h2><p>공개 웹진에서 분야별 기사를 읽고 원하는 콘텐츠를 찾아볼 수 있습니다. 마일로 콘텐츠 제작과 관리 기능에는 필요한 이용 조건이 적용됩니다.</p><a href="/">공개 웹진 보기</a></section><section class="card"><h2>최근 공개 기사</h2>'+latest+'</section><p>AI가 생성한 정보는 오류가 있을 수 있으므로 중요한 내용은 원자료를 확인해 주세요.</p></main></body></html>';
+  res.set('Cache-Control','public, max-age=0, s-maxage=60, stale-while-revalidate=120').type('html').send(html);
+ }));
  app.get('/sitemap.xml',wrap(async(_req:any,res:any)=>{
   const posts=await store.publicPosts();
   res.set('Cache-Control','public, max-age=0, s-maxage=60, stale-while-revalidate=120').type('application/xml').send(sitemapXml(posts));
