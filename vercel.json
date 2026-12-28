@@ -15,7 +15,7 @@
       "dest": "/api/index?__route=/api/$1"
     },
     {
-      "src": "/(robots.txt|sitemap.xml)",
+      "src": "/(robots.txt|sitemap.xml|llms.txt|about)",
       "dest": "/api/index?__route=/$1"
     },
     {

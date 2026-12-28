@@ -751,6 +751,7 @@ function AppLayout() {
           </div>
           <div className="flex flex-wrap justify-center gap-8 text-xs font-medium">
             <Link reloadDocument to="/" className="hover:text-white transition">웹진</Link>
+            <a href="/about" className="hover:text-white transition">서비스 소개</a>
             <a href="/robots.txt" className="hover:text-white transition">robots.txt</a>
             <a href="/sitemap.xml" className="hover:text-white transition">sitemap.xml</a>
           </div>
