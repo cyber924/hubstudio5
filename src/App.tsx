@@ -2685,7 +2685,7 @@ function MainApp() {
 
 function ReviewTestHarness(){
  const audit=useIndexAudit('https://moviedown.store');
- const paths=['/blog/2026122400002','/blog/this-article-does-not-exist'];
+ const paths=['/blog/2026122400002','/blog/this-article-does-not-exist','/api/review-test-forbidden'];
  return <main><h1>점검 테스트</h1><button onClick={()=>void audit.run(paths[0])}>실제 기사 점검</button><button onClick={()=>void audit.run(paths[1])}>없는 기사 점검</button><button onClick={()=>void audit.runMany(paths)}>일괄 점검</button><p>{audit.progress}</p>{paths.map(path=><section key={path}><h2>{path}</h2>{audit.results[path]&&<AuditResultView result={audit.results[path]}/>}</section>)}</main>;
 }
 export default function App(){return new URLSearchParams(window.location.search).has('review-test')?<ReviewTestHarness/>:<MainApp/>;}
