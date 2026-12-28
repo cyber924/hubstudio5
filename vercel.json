@@ -11,6 +11,10 @@
   },
   "routes": [
     {
+      "src": "/api/review-test-forbidden",
+      "dest": "/api/review-test-forbidden.js"
+    },
+    {
       "src": "/api/(.*)",
       "dest": "/api/index?__route=/api/$1"
     },
