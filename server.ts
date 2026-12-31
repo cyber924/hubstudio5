@@ -15,7 +15,7 @@ app.use(express.json({limit:'2mb'}));
 const FIRESTORE_BASE=`https://firestore.googleapis.com/v1/projects/${store.projectId}/databases/(default)/documents`;
 const FIREBASE_API_KEY=store.apiKey;
 const GEMINI_API_KEY=process.env.GEMINI_API_KEY||'';
-const GEMINI_MODEL=process.env.GEMINI_MODEL||'gemini-3.8-flash';
+const GEMINI_MODEL=process.env.GEMINI_MODEL||'gemini-3.5-flash-lite';
 const SITE_URL='https://moviedown.store';
 const ai={models:{generateContent:async(input:any)=>{if(!GEMINI_API_KEY)throw store.err('Vercel에 GEMINI_API_KEY를 설정한 뒤 재배포하세요.');return new GoogleGenAI({apiKey:GEMINI_API_KEY}).models.generateContent(input);}}};
 const wrap=(fn:any)=>(req:any,res:any,next:any)=>Promise.resolve(fn(req,res,next)).catch(next);

@@ -174,7 +174,7 @@ var app = express();
 app.use(express.json({ limit: "2mb" }));
 var FIRESTORE_BASE = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents`;
 var GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
-var GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+var GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 var ai = { models: { generateContent: async (input) => {
   if (!GEMINI_API_KEY) throw err("Vercel\uC5D0 GEMINI_API_KEY\uB97C \uC124\uC815\uD55C \uB4A4 \uC7AC\uBC30\uD3EC\uD558\uC138\uC694.");
   return new GoogleGenAI({ apiKey: GEMINI_API_KEY }).models.generateContent(input);
